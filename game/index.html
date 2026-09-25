@@ -79,6 +79,8 @@
           <button type="button" class="text-button replay-again" id="replay-again" data-action="replay-recording" hidden>再听一遍我的录音</button>
           <button type="button" class="text-button publish-note" id="publish-note" data-action="publish-note" hidden>把录音发布笔记</button>
         </div>
+        <!-- 发布失败的原因写在这里，而不是只靠 3.3 秒就消失的 toast -->
+        <p class="result-audio-msg" id="publish-msg" role="status" hidden></p>
         <div class="result-actions">
           <button type="button" class="primary-button" data-action="restart">再来一局</button>
           <button type="button" class="secondary-button" data-action="new-melody">换一段旋律</button>

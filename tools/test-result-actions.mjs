@@ -437,6 +437,103 @@ console.log('[2b] publishButtonState 真值表（结算页「把录音发布笔�
   });
 }
 
+// ================================================================ 2c. 不许静默失败
+
+console.log('');
+console.log('[2c] 点击后不许「没反应」（真实缺陷的回归钉）');
+{
+  const api = makeMainSandbox().window.__sirenShareReplay;
+
+  // 背景：第一版 publishNote 里有三个裸 `return`，玩家点了按钮什么都不会发生——
+  // 既没有提示也不知道是坏了还是在忙。用户反馈就是「点把录音发笔记没反应」。
+  const body = (() => {
+    const s = main.indexOf('function publishNote');
+    const e = main.indexOf('function scheduleRecordingTick');
+    return main.slice(s, e > s ? e : s + 4000);
+  })();
+
+  /**
+   * 收集所有"没有先给玩家交代"的裸 return。
+   *
+   * ⚠️ 必须同时覆盖两种写法，否则会漏检：
+   *    · 独占一行：`      return;`           ← 本代码风格
+   *    · 与 if 同行：`if (!x) return;`
+   *    第一版正则只匹配前者，注入后一种写法时判定完全不报——断言形同虚设。
+   */
+  function unannouncedReturns() {
+    const lines = body.split(String.fromCharCode(10));
+    const offenders = [];
+    lines.forEach((l, i) => {
+      // 该行是否包含一个"值无关"的 return（return 或 return;），且不是 return xxx;
+      if (!/\breturn\s*;?\s*$/.test(l)) return;
+      if (/\breturn\s+[^\s;]/.test(l)) return;   // return xxx; 不是裸 return
+      const recent = lines.slice(Math.max(0, i - 4), i).join(' ');
+      if (recent.indexOf('publishFailed(') === -1) {
+        offenders.push('L' + (i + 1) + ': ' + l.trim());
+      }
+    });
+    return offenders;
+  }
+
+  await check('⭐ publishNote 里每个裸 return 前面都必须先给玩家交代（publishFailed）',
+    () => {
+      const offenders = unannouncedReturns();
+      if (offenders.length) console.log('        未交代的分支：' + offenders.join(' | '));
+      return offenders.length === 0;
+    });
+  // ⚠️ 这条断言必须"能失败"。第一版写成「body 里同时出现过 return; 和 publishFailed(」——
+  //    两者本来就有，注入一个裸 return 也照样通过，属于空转断言。
+  //    现在改为直接数**没有交代的 return 条数**，注入后必然 > 0。
+  await check('⭐ 无交代的裸 return 数量必须为 0（注入一个就会红）',
+    () => unannouncedReturns().length === 0);
+  await check('这条断言本身有效：能识别出人造的静默 return', () => {
+    // 自检：拿人造代码喂给同一条判定逻辑，必须报出问题、且不能误报正确写法。
+    // ⚠️ 两点都踩过：
+    //   1. 用真换行拼字符串——写成 '\n' 在源文件里是**字面反斜杠+n**，split 不出来。
+    //   2. 只匹配独占一行的 return → `if (x) return;` 这种单行写法完全漏检。
+    const NL = String.fromCharCode(10);
+    const judge = (src) => {
+      const lines = src.split(NL);
+      return lines.filter((l, i) => {
+        if (!/\breturn\s*;?\s*$/.test(l)) return false;
+        if (/\breturn\s+[^\s;]/.test(l)) return false;
+        const recent = lines.slice(Math.max(0, i - 4), i).join(' ');
+        return recent.indexOf('publishFailed(') === -1;
+      }).length;
+    };
+    const inline = ['function publishNote() {', '    if (!lastReplay) return;', '}'].join(NL);
+    const alone = ['function publishNote() {', '    if (!lastReplay) {', '      return;', '    }', '}'].join(NL);
+    const good = ['function publishNote() {', '    if (!lastReplay) {',
+      "      publishFailed('NOT_READY');", '      return;', '    }', '}'].join(NL);
+    const valued = ['function publishNote() {', '    if (!lastReplay) return false;', '}'].join(NL);
+    return judge(inline) === 1 && judge(alone) === 1 && judge(good) === 0 && judge(valued) === 0;
+  });
+  await check('publishFailed 会同时写界面文案 + console.warn（便于真机排查）', () => {
+    return /function publishFailed\(code\)[\s\S]{0,600}console\.warn/.test(main);
+  });
+  await check('失败原因常驻显示（不只靠 3.3 秒的 toast）', () => {
+    return main.indexOf("el['publish-msg']") !== -1 &&
+      html.indexOf('id="publish-msg"') !== -1 &&
+      css.indexOf('.result-audio-msg') !== -1;
+  });
+  await check('失败文案覆盖所有已知中止码', () => {
+    const fn = api.publishFailureText;
+    const codes = ['TOO_LARGE', 'NO_BRIDGE', 'NOT_READY', 'NO_MODULE', 'BUSY',
+      'NO_SUPPORTED_MIME', 'NO_CAPTURE_STREAM', 'NO_MEDIA_RECORDER', 'UNEXPECTED'];
+    return codes.every((c) => {
+      const t = fn({ code: c });
+      return typeof t === 'string' && t.length > 0;
+    });
+  });
+  await check('失败文案里不含诊断话术（不评价演唱）', () => {
+    const fn = api.publishFailureText;
+    const banned = ['跑调', '音准', '节奏分', '唱得'];
+    const all = ['TOO_LARGE', 'NO_BRIDGE', 'NOT_READY', 'NO_MODULE', 'BUSY', 'UNEXPECTED']
+      .map((c) => fn({ code: c })).join(' ');
+    return !banned.some((w) => all.indexOf(w) !== -1);
+  });
+}
+
 // ================================================================
 
 console.log('');

@@ -11,7 +11,7 @@
     'phrase-result-label', 'revealed-title', 'result-view', 'result-number', 'ending-line',
     'technical-notice', 'rotate-hint', 'boot-message', 'share-view', 'share-card', 'share-fleet',
     'share-number', 'share-line', 'status-live', 'replay-wave', 'replay-again', 'share-hint',
-    'publish-note'];
+    'publish-note', 'publish-msg'];
   var el = {};
   ids.forEach(function (id) { el[id] = document.getElementById(id); });
   var controls = {};
@@ -226,6 +226,13 @@
       controls['publish-note'].hidden = !publishButton.shown;
       controls['publish-note'].disabled = !publishButton.usable;
       controls['publish-note'].textContent = publishButton.label;
+      // 失败原因常驻在按钮下面。只靠 toast（3.3s 消失）会让玩家以为"点了没反应"——
+      // 这正是第一版的真实反馈，必须修掉。
+      if (el['publish-msg']) {
+        var showMsg = !!(ui.publishMsg && publishButton.shown && ui.publish === 'failed');
+        el['publish-msg'].textContent = showMsg ? ui.publishMsg : '';
+        el['publish-msg'].hidden = !showMsg;
+      }
     }
     el.stage.classList.toggle('is-sharing', ui.sharing);
     el['tap-target'].disabled = !(ui.fallback && sub === 'RECORD');
@@ -498,7 +505,27 @@
       return '这台设备不支持录制';
     }
     if (code === 'NO_BRIDGE') return '请在小红书里打开再发布';
+    if (code === 'NOT_READY') return '这段录音还没准备好，再唱完一局试试';
+    if (code === 'NO_MODULE') return '这段录音暂时发不了';
     return '发布没成功，可以再试一次';
+  }
+
+  /**
+   * 统一的失败出口。
+   *
+   * ⚠️ **绝不允许静默 return。** 第一版 publishNote 里有三个裸 `return`，
+   *    玩家点了按钮「没反应」——什么都看不到，也无从判断是坏了还是在忙。
+   *    任何点不动/做不到的情况都必须落到这里，把原因写到界面上。
+   */
+  function publishFailed(code) {
+    ui.publishBusy = false;
+    ui.publish = 'failed';
+    ui.publishMsg = publishFailureText({ code: code });
+    if (window.console && window.console.warn) {
+      window.console.warn('[Siren] 发布笔记中止：' + code);
+    }
+    showNotice('PUBLISH_' + code, ui.publishMsg);
+    renderState();
   }
 
   /**
@@ -509,10 +536,21 @@
    * still records; it just cannot post.
    */
   function publishNote() {
-    if (ui.publishBusy) return;
+    if (ui.publishBusy) {
+      publishFailed('BUSY');
+      return;
+    }
     var share = window.SirenShare;
-    if (!share || typeof share.publishRecording !== 'function') return;
-    if (!lastReplay) return;
+    if (!share || typeof share.publishRecording !== 'function') {
+      publishFailed('NO_MODULE');
+      return;
+    }
+    // 结算页本身就可能没有回放数据（理论上 lastReplay 在 FINALE 时已写入，
+    // 但按钮可见性只看 hasRecording，两者条件不同，所以这里必须兜住并**说明原因**）。
+    if (!lastReplay) {
+      publishFailed('NOT_READY');
+      return;
+    }
 
     var parts = lastReplay.parts;
     var durationMs = lastReplay.durationMs;
@@ -520,9 +558,7 @@
     // Without the bridge we can still produce the file, but there is nowhere to post it.
     // Say so instead of failing silently after a recording the player cannot see.
     if (typeof share.available === 'function' && !share.available()) {
-      ui.publish = 'failed';
-      ui.publishMsg = publishFailureText({ code: 'NO_BRIDGE' });
-      renderState();
+      publishFailed('NO_BRIDGE');
       return;
     }
 
@@ -967,7 +1003,6 @@
     publishButtonState: publishButtonState,
     publishFailureText: publishFailureText,
   };
-
   renderState(state);
   resize();
   // Subscribe before init so the first synchronous HOME transition cannot be missed.

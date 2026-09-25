@@ -354,6 +354,8 @@ button:focus:not(:focus-visible) { outline: none; }
 /* 发布是这一行里的主操作，用实心表示 */
 .result-audio .publish-note { border: 2px solid #183f65; background: #183f65; color: #fffaf0; }
 .result-audio .publish-note:disabled { border-color: #b9c6cc; background: #b9c6cc; color: #f3f6f7; }
+/* 发布失败原因常驻显示（toast 只活 3.3s，玩家会以为"点了没反应"） */
+.result-audio-msg { margin: .5cqw 0 0; font-size: clamp(12px, 1.2cqw, 17px); font-weight: 600; color: #a2402f; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .stage.is-sharing { visibility: hidden; }
 
