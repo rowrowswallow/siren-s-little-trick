@@ -413,30 +413,91 @@
             bitrate: actualBitrate(size.bytes, rec.durationMs)
           };
         }
-        return mini.writeTempFile({ data: uri }).then(function (res) {
-          var filePath = res && res.filePath;
-          if (!filePath) return { ok: false, code: 'NO_FILE_PATH', stage: 'writeTempFile' };
-          return mini.postNote({
-            pageType: 'video_publish',
-            content: '我用哼唱吸引了 ' + (opts && opts.ships !== undefined ? opts.ships : 0) + ' 条船',
-            mediaInfo: { video_resources: { video_url: filePath } }
-          }).then(function () {
-            return { ok: true, code: 'OK', bytes: size.bytes };
-          }).catch(function (err) {
-            return { ok: false, code: 'POST_NOTE_FAILED', stage: 'postNote', message: msgOf(err) };
-          });
-        }).catch(function (err) {
-          return { ok: false, code: 'WRITE_TEMP_FAILED', stage: 'writeTempFile', message: msgOf(err) };
-        });
+
+        // 把 data URI 直接交给 postNote。
+        //
+        // ⚠️ 曾经的做法是 writeTempFile → 拿 filePath 传给 video_url，结果真机上
+        //    postNote 直接失败。官方对媒体字段的措辞是"只接受 data: base64 或本地文件路径"，
+        //    data URI 本来就合法；而 writeTempFile 的产物是"临时文件，即用即弃"，
+        //    且 saveFile 的职责恰是"将临时文件移动到持久目录"——说明临时路径并不是
+        //    交给原生发布页的稳妥形态。data URI 少一次转换、少一个中间态，作为首选。
+        return postWithDataUri(mini, uri, size, opts, rec);
       });
     }).catch(function (err) {
       return { ok: false, code: 'UNEXPECTED', stage: 'unknown', message: msgOf(err) };
     });
   }
 
+  /** postNote 参数。注意：表中未声明的字段不要传，多传会本地直接失败。 */
+  function noteParams(videoUrl, opts) {
+    return {
+      pageType: 'video_publish',
+      content: '我用哼唱吸引了 ' + (opts && opts.ships !== undefined ? opts.ships : 0) + ' 条船',
+      mediaInfo: { video_resources: { video_url: videoUrl } }
+    };
+  }
+
+  /**
+   * 首选：data URI 直传 postNote。
+   * 兜底：万一原生侧只收文件路径，再走 writeTempFile（+ 能拿到就顺带 saveFile 转持久）。
+   *
+   * 两条路都失败时，把**各自的真实错误**都带回去 —— 只说"发布没成功"
+   * 无法定位是体积、路径还是参数问题（真机上踩过一次）。
+   */
+  function postWithDataUri(mini, uri, size, opts, rec) {
+    return mini.postNote(noteParams(uri, opts)).then(function () {
+      return { ok: true, code: 'OK', bytes: size.bytes, via: 'data-uri' };
+    }).catch(function (err) {
+      var first = msgOf(err);
+      return viaTempFile(mini, uri, size, opts, rec).then(function (res) {
+        if (res.ok) return res;
+        return {
+          ok: false,
+          code: res.code,
+          stage: res.stage,
+          bytes: size.bytes,
+          message: res.message,
+          firstError: first
+        };
+      });
+    });
+  }
+
+  function viaTempFile(mini, uri, size, opts, rec) {
+    if (typeof mini.writeTempFile !== 'function') {
+      return Promise.resolve({ ok: false, code: 'NO_WRITE_TEMP', stage: 'writeTempFile' });
+    }
+    return mini.writeTempFile({ data: uri }).then(function (res) {
+      var filePath = res && res.filePath;
+      if (!filePath) return { ok: false, code: 'NO_FILE_PATH', stage: 'writeTempFile' };
+      // 临时文件即用即弃；能移动到持久目录就移，移动失败不致命，继续用临时路径试。
+      return persist(mini, filePath).then(function (finalPath) {
+        return mini.postNote(noteParams(finalPath, opts)).then(function () {
+          return { ok: true, code: 'OK', bytes: size.bytes, via: 'temp-file' };
+        }).catch(function (err) {
+          return { ok: false, code: 'POST_NOTE_FAILED', stage: 'postNote', message: msgOf(err) };
+        });
+      });
+    }).catch(function (err) {
+      return { ok: false, code: 'WRITE_TEMP_FAILED', stage: 'writeTempFile', message: msgOf(err) };
+    });
+  }
+
+  /** 把临时文件移进持久目录（客户端 9.49+）。任何失败都退回原路径，不阻断发布。 */
+  function persist(mini, tempPath) {
+    if (typeof mini.saveFile !== 'function') return Promise.resolve(tempPath);
+    return mini.saveFile({ tempFilePath: tempPath }).then(function (r) {
+      var saved = r && r.savedFilePath;
+      return saved || tempPath;
+    }).catch(function () {
+      return tempPath;
+    });
+  }
+
   function msgOf(err) {
     if (!err) return '';
-    return String(err.errMsg || err.message || err);
+    var msg = err.errMsg || err.errCode || err.message || err;
+    return String(msg);
   }
 
   // ---------------------------------------------------------------- 导出
@@ -456,6 +517,10 @@
     checkSize: checkSize,
     actualBitrate: actualBitrate,
     secondsUntilLimit: secondsUntilLimit,
-    drawFrame: drawFrame
+    drawFrame: drawFrame,
+    // 供离线测试直接驱动发布链（不出网、不录制）
+    postWithDataUri: postWithDataUri,
+    noteParams: noteParams,
+    msgOf: msgOf
   };
 })(typeof window !== 'undefined' ? window : (typeof self !== 'undefined' ? self : {}));

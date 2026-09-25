@@ -249,6 +249,132 @@ console.log('[3] 录画布发笔记（share-video.js）');
   });
 }
 
+// ================================================================ 3b. 发布链行为（桩驱动）
+
+console.log('');
+console.log('[3b] 发布链：data URI 优先 + 失败回退 + 错误可见（真机缺陷的回归钉）');
+{
+  // 真机反馈「把录音发笔记显示发布没成功」，而当时的实现无从判断挂在哪一步。
+  // 这里用桩把整条链跑一遍，确保：① 首选 data URI；② 失败会回退到临时文件；
+  // ③ 两条都挂时把各自的真实错误都带回去。
+  const sandbox = { console };
+  sandbox.window = sandbox;
+  sandbox.MediaRecorder = function () {};
+  sandbox.MediaRecorder.isTypeSupported = () => false;
+  vm.createContext(sandbox);
+  vm.runInContext(read('game/js/share-video.js'), sandbox, { filename: 'share-video.js' });
+  const I = sandbox.window.SirenShare._internals;
+
+  const DATA_URI = 'data:video/webm;base64,' + 'A'.repeat(4000);
+  const size = { ok: true, bytes: 3000, limit: I.MAX_VIDEO_BYTES };
+  const rec = { durationMs: 13000 };
+
+  /** 造一个 miniTool 桩，记录调用顺序。 */
+  const mkMini = (behavior) => {
+    const calls = [];
+    const mini = {
+      calls,
+      postNote(p) {
+        calls.push({ api: 'postNote', url: p.mediaInfo.video_resources.video_url });
+        return behavior.postNote(p, calls.length);
+      },
+    };
+    if (behavior.writeTempFile) {
+      mini.writeTempFile = (p) => { calls.push({ api: 'writeTempFile' }); return behavior.writeTempFile(p); };
+    }
+    if (behavior.saveFile) {
+      mini.saveFile = (p) => { calls.push({ api: 'saveFile', temp: p.tempFilePath }); return behavior.saveFile(p); };
+    }
+    return mini;
+  };
+
+  await check('⭐ 首选 data URI 直传 postNote（不先 writeTempFile）', async () => {
+    const mini = mkMini({ postNote: () => Promise.resolve({ errMsg: 'postNote:ok' }) });
+    const r = await I.postWithDataUri(mini, DATA_URI, size, { ships: 42 }, rec);
+    return r.ok === true && r.via === 'data-uri' &&
+      mini.calls.length === 1 && mini.calls[0].api === 'postNote' &&
+      mini.calls[0].url === DATA_URI;
+  });
+
+  await check('postNote 参数符合在线文档 §3.3（pageType + mediaInfo.video_resources）', () => {
+    const p = I.noteParams('data:video/webm;base64,AA', { ships: 7 });
+    return p.pageType === 'video_publish' &&
+      p.mediaInfo && p.mediaInfo.video_resources &&
+      p.mediaInfo.video_resources.video_url === 'data:video/webm;base64,AA' &&
+      p.content.indexOf('7') !== -1;
+  });
+  await check('只传声明过的字段（多传会本地直接失败）', () => {
+    const p = I.noteParams('X', { ships: 1 });
+    const allowed = ['pageType', 'content', 'mediaInfo'];
+    const extra = Object.keys(p).filter((k) => allowed.indexOf(k) === -1);
+    if (extra.length) console.log('        多传字段：' + extra.join(','));
+    return extra.length === 0;
+  });
+
+  await check('⭐ data URI 失败 → 回退 writeTempFile 再 postNote', async () => {
+    let n = 0;
+    const mini = mkMini({
+      postNote: () => { n += 1; return n === 1 ? Promise.reject({ errMsg: 'postNote:fail data-uri' }) : Promise.resolve({}); },
+      writeTempFile: () => Promise.resolve({ filePath: '/tmp/x.webm' }),
+    });
+    const r = await I.postWithDataUri(mini, DATA_URI, size, { ships: 1 }, rec);
+    const order = mini.calls.map((c) => c.api).join(' → ');
+    if (order !== 'postNote → writeTempFile → postNote') console.log('        实际顺序：' + order);
+    return r.ok === true && r.via === 'temp-file' && order === 'postNote → writeTempFile → postNote';
+  });
+
+  await check('回退路径会在可用时先 saveFile 转持久路径', async () => {
+    let n = 0;
+    const mini = mkMini({
+      postNote: () => { n += 1; return n === 1 ? Promise.reject({ errMsg: 'x' }) : Promise.resolve({}); },
+      writeTempFile: () => Promise.resolve({ filePath: '/tmp/x.webm' }),
+      saveFile: () => Promise.resolve({ savedFilePath: '/data/x.webm' }),
+    });
+    const r = await I.postWithDataUri(mini, DATA_URI, size, { ships: 1 }, rec);
+    const order = mini.calls.map((c) => c.api).join(' → ');
+    const lastUrl = mini.calls[mini.calls.length - 1].url;
+    return r.ok === true && order.indexOf('saveFile') !== -1 && lastUrl === '/data/x.webm';
+  });
+
+  await check('saveFile 失败不阻断发布（退回临时路径继续试）', async () => {
+    let n = 0;
+    const mini = mkMini({
+      postNote: () => { n += 1; return n === 1 ? Promise.reject({ errMsg: 'x' }) : Promise.resolve({}); },
+      writeTempFile: () => Promise.resolve({ filePath: '/tmp/x.webm' }),
+      saveFile: () => Promise.reject({ errMsg: 'saveFile:fail' }),
+    });
+    const r = await I.postWithDataUri(mini, DATA_URI, size, { ships: 1 }, rec);
+    const lastUrl = mini.calls[mini.calls.length - 1].url;
+    return r.ok === true && lastUrl === '/tmp/x.webm';
+  });
+
+  await check('⭐ 两条路都失败时，两种真实错误都带回去（不然无法定位）', async () => {
+    const mini = mkMini({
+      postNote: () => Promise.reject({ errMsg: 'postNote:fail 体积超限' }),
+      writeTempFile: () => Promise.resolve({ filePath: '/tmp/x.webm' }),
+    });
+    const r = await I.postWithDataUri(mini, DATA_URI, size, { ships: 1 }, rec);
+    return r.ok === false && r.code === 'POST_NOTE_FAILED' &&
+      String(r.message).indexOf('体积超限') !== -1 &&
+      String(r.firstError).indexOf('体积超限') !== -1 && r.bytes === 3000;
+  });
+
+  await check('writeTempFile 抛错时错误码是 WRITE_TEMP_FAILED', async () => {
+    const mini = mkMini({
+      postNote: () => Promise.reject({ errMsg: 'x' }),
+      writeTempFile: () => Promise.reject({ errMsg: 'writeTempFile:fail' }),
+    });
+    const r = await I.postWithDataUri(mini, DATA_URI, size, { ships: 1 }, rec);
+    return r.ok === false && r.code === 'WRITE_TEMP_FAILED' && r.stage === 'writeTempFile';
+  });
+
+  await check('msgOf 优先取 errMsg，其次 errCode，最后 message', () => {
+    return I.msgOf({ errMsg: 'A', message: 'B' }) === 'A' &&
+      I.msgOf({ errCode: 9001, message: 'B' }) === '9001' &&
+      I.msgOf({ message: 'C' }) === 'C';
+  });
+}
+
 // ================================================================ 2. 显示策略真值表
 
 /**
@@ -531,6 +657,25 @@ console.log('[2c] 点击后不许「没反应」（真实缺陷的回归钉）')
     const all = ['TOO_LARGE', 'NO_BRIDGE', 'NOT_READY', 'NO_MODULE', 'BUSY', 'UNEXPECTED']
       .map((c) => fn({ code: c })).join(' ');
     return !banned.some((w) => all.indexOf(w) !== -1);
+  });
+  // ⭐ 真机反馈「发布没成功」时，必须能看出挂在哪一步、平台原话是什么
+  await check('⭐ 失败文案带上技术码与平台原始 errMsg（真机截图即可定位）', () => {
+    const t = api.publishFailureText({ code: 'POST_NOTE_FAILED', message: 'postNote:fail 体积超限' });
+    return t.indexOf('postNote:fail') !== -1 && t.indexOf('POST_NOTE_FAILED') !== -1;
+  });
+  await check('不同失败原因给出不同文案（不再是一句话糊到底）', () => {
+    const fn = api.publishFailureText;
+    const set = new Set([
+      fn({ code: 'TOO_LARGE' }),
+      fn({ code: 'WRITE_TEMP_FAILED', message: 'a' }),
+      fn({ code: 'POST_NOTE_FAILED', message: 'b' }),
+      fn({ code: 'NO_BRIDGE' }),
+    ]);
+    return set.size === 4;
+  });
+  await check('detail 会被截断，不会撑破界面', () => {
+    const t = api.publishFailureText({ code: 'X', message: 'z'.repeat(500) });
+    return t.length < 120;
   });
 }
 

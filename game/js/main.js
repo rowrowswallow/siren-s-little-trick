@@ -495,19 +495,30 @@
     return { shown: shown, usable: usable, label: label };
   }
 
-  /** error code → 玩家可见的一句话。只描述设备/网络，不评价演唱（P4/§8.1）。 */
+  /**
+   * error code → 玩家可见的一句话。只描述设备/网络，不评价演唱（P4/§8.1）。
+   *
+   * ⚠️ 真机排查时**必须能区分是哪一步挂了**。第一版把 postNote 失败、writeTempFile 失败
+   *    和未知异常统统说成"发布没成功，可以再试一次"，等于没说——
+   *    用户只能反馈"发布没成功"，我无法定位。
+   *    现在把技术码与平台原始 errMsg 一并附在括号里。
+   */
   function publishFailureText(result) {
     var code = result && result.code;
-    if (code === 'TOO_LARGE') {
-      return '这段录音太长了，发不出去';
-    }
-    if (code === 'NO_SUPPORTED_MIME' || code === 'NO_CAPTURE_STREAM' || code === 'NO_MEDIA_RECORDER') {
-      return '这台设备不支持录制';
-    }
-    if (code === 'NO_BRIDGE') return '请在小红书里打开再发布';
-    if (code === 'NOT_READY') return '这段录音还没准备好，再唱完一局试试';
-    if (code === 'NO_MODULE') return '这段录音暂时发不了';
-    return '发布没成功，可以再试一次';
+    var detail = (result && result.message) ? String(result.message) : '';
+    if (!detail && result && result.firstError) detail = String(result.firstError);
+    // 只保留一行的量，避免撑破界面
+    detail = detail.replace(/\s+/g, ' ').slice(0, 60);
+    var base;
+    if (code === 'TOO_LARGE') base = '这段录音太长了，发不出去';
+    else if (code === 'NO_SUPPORTED_MIME' || code === 'NO_CAPTURE_STREAM' || code === 'NO_MEDIA_RECORDER') {
+      base = '这台设备不支持录制';
+    } else if (code === 'NO_BRIDGE') base = '请在小红书里打开再发布';
+    else if (code === 'NOT_READY') base = '这段录音还没准备好，再唱完一局试试';
+    else if (code === 'NO_MODULE') base = '这段录音暂时发不了';
+    else base = '发布没成功，可以再试一次';
+    // 技术细节放在括号里，方便截图反馈；没有细节时就只显示人话
+    return detail ? base + '（' + (code || '') + '：' + detail + '）' : base;
   }
 
   /**
@@ -581,14 +592,16 @@
         ui.publish = 'failed';
         ui.publishMsg = publishFailureText(result);
         showNotice('PUBLISH_FAILED', ui.publishMsg);
-        // Surface the real numbers: the size ceiling is the one limit most likely to bite,
-        // and it can only be tuned from a real device.
-        if (result && result.code === 'TOO_LARGE') {
-          if (window.console && window.console.warn) {
-            window.console.warn('[Siren] 录像超限：' + Math.round((result.bytes || 0) / 1024) +
-              'KB > ' + Math.round((result.limit || 0) / 1024) + 'KB，实际码率约 ' +
-              Math.round((result.bitrate || 0) / 1000) + 'kbps');
-          }
+        // 完整诊断打进控制台：真机排查时截图这一行就够了。
+        // 体积、码率、走到哪一步、平台原始 errMsg —— 缺一样就无法定位。
+        if (window.console && window.console.warn) {
+          window.console.warn('[Siren] 发布笔记失败 code=' + ((result && result.code) || '?') +
+            ' stage=' + ((result && result.stage) || '?') +
+            ' bytes=' + Math.round(((result && result.bytes) || 0) / 1024) + 'KB' +
+            (result && result.limit ? '(上限 ' + Math.round(result.limit / 1024) + 'KB)' : '') +
+            (result && result.bitrate ? ' bitrate≈' + Math.round(result.bitrate / 1000) + 'kbps' : '') +
+            ' message=' + ((result && result.message) || '(无)') +
+            ' firstError=' + ((result && result.firstError) || '(无)'));
         }
       }
       renderState();
