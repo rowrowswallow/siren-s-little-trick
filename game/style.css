@@ -345,13 +345,15 @@ button:focus:not(:focus-visible) { outline: none; }
 .share-bottom { position: absolute; bottom: calc(var(--card-w) * 0.035); z-index: 4; width: 100%; margin: 0; padding: calc(var(--card-w) * 0.025) 0; background: #fffaf0ed; font-size: calc(var(--card-w) * 0.04); font-weight: 600; }
 .share-controls { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 14px; }
 .share-controls span { font-weight: 700; }.share-controls button { min-height: 36px; padding: 7px 12px; font-size: 14px; }
-/* Share card "listen again" (contract C1 replayRecording). Same family as .text-button but with a
-   visible outline so it reads as the primary action of the card's control row. */
-.share-controls .replay-again { border: 2px solid #183f65; background: #fffaf0; color: #183f65; }
-.share-controls .replay-again:disabled { border-color: #b9c6cc; color: #7d8b91; background: #fffaf0; }
-/* Share card "把录音发布笔记". Filled to read as the primary action of the row. */
-.share-controls .publish-note { border: 2px solid #183f65; background: #183f65; color: #fffaf0; }
-.share-controls .publish-note:disabled { border-color: #b9c6cc; background: #b9c6cc; color: #f3f6f7; }
+/* 录音相关的两个按钮在**结算页**（.result-audio），不在分享卡上 —— 第一版放错了地方。
+   分享卡只保留"截屏保存 / 返回"。 */
+.result-audio { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .6cqw; margin: 0 0 1cqw; }
+.result-audio:empty { display: none; }
+.result-audio .replay-again { border: 2px solid #183f65; background: #fffaf0; color: #183f65; }
+.result-audio .replay-again:disabled { border-color: #b9c6cc; color: #7d8b91; }
+/* 发布是这一行里的主操作，用实心表示 */
+.result-audio .publish-note { border: 2px solid #183f65; background: #183f65; color: #fffaf0; }
+.result-audio .publish-note:disabled { border-color: #b9c6cc; background: #b9c6cc; color: #f3f6f7; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .stage.is-sharing { visibility: hidden; }
 
@@ -380,6 +382,7 @@ button:focus:not(:focus-visible) { outline: none; }
   .result-view { top: 9%; }.result-prefix { font-size: 2.3cqw; }.result-count { margin-top: .35cqw; }.result-count strong { font-size: 7.5cqw; }
   .result-view #ending-line { margin: .5cqw 0 1.3cqw; font-size: 1.55cqw; }
   .result-actions .primary-button, .result-actions .secondary-button { min-height: 43px; padding: 7px 16px; font-size: 15px; border-radius: 20px; }
+  .result-audio { margin-bottom: .6cqw; }.result-audio .text-button { min-height: 40px; padding: 6px 13px; font-size: 14px; }
   .share-button { min-height: 38px; margin-top: .5cqw; padding: 7px 13px; font-size: 13px; }.technical-notice { bottom: 31%; }
 }
 
@@ -407,7 +410,10 @@ button:focus:not(:focus-visible) { outline: none; }
   .note-track { gap: 3px; margin: 0 8px 0 12px; }.note { width: 19px; height: 19px; border-width: 2px; }.note::before { height: 8px; bottom: calc(100% + 5px); border-left-width: 2px; }.note.current { box-shadow: 0 0 0 3px #ffda83; }
   .replay-button { min-width: 38px; min-height: 44px; padding-left: 6px; font-size: 10px; }.replay-button .icon { width: 25px; height: 25px; }
   .phrase-result { left: 9%; right: 9%; top: 22%; }.phrase-result p { font-size: 21px; }.phrase-result strong { font-size: 105px; }.phrase-result > div { gap: 10px; }.phrase-result > div > span { font-size: 28px; }.phrase-result p.revealed-title { margin-top: 12px; font-size: 15px; }
-  .result-view { left: 7%; right: 7%; top: 11%; bottom: 9%; }.result-prefix { font-size: 27px; }.result-count { gap: 10px; margin-top: 8px; }.result-count strong { font-size: 107px; }.result-count > span { font-size: 28px; }.result-view #ending-line { margin: 13px 0 0; font-size: 17px; }.result-actions { position: absolute; left: 0; right: 0; bottom: 60px; gap: 11px; }.result-actions .primary-button, .result-actions .secondary-button { min-height: 48px; padding: 9px 17px; border-width: 2.5px; border-radius: 22px; font-size: 16px; }.share-button { position: absolute; left: 50%; bottom: 8px; margin: 0; font-size: 14px; transform: translateX(-50%); }
+  .result-view { left: 7%; right: 7%; top: 11%; bottom: 9%; }.result-prefix { font-size: 27px; }.result-count { gap: 10px; margin-top: 8px; }.result-count strong { font-size: 107px; }.result-count > span { font-size: 28px; }.result-view #ending-line { margin: 13px 0 0; font-size: 17px; }
+  /* 竖屏结算页是绝对定位：录音按钮另起一行，落在 .result-actions（bottom 60px）上方 */
+  .result-audio { position: absolute; left: 0; right: 0; bottom: 118px; margin: 0; gap: 8px; }.result-audio .text-button { min-height: 44px; padding: 8px 15px; font-size: 15px; }
+  .result-actions { position: absolute; left: 0; right: 0; bottom: 60px; gap: 11px; }.result-actions .primary-button, .result-actions .secondary-button { min-height: 48px; padding: 9px 17px; border-width: 2.5px; border-radius: 22px; font-size: 16px; }.share-button { position: absolute; left: 50%; bottom: 8px; margin: 0; font-size: 14px; transform: translateX(-50%); }
   .technical-notice { left: 7%; right: 7%; bottom: 24%; padding: 10px 13px; font-size: 13px; }
   .rotate-hint { position: absolute; left: 50%; bottom: max(10px, env(safe-area-inset-bottom, 0px)); z-index: 18; display: flex; align-items: center; gap: 7px; padding: 3px 4px 3px 13px; border: 2px solid var(--ink); border-radius: 23px; background: #fffaf0ee; font-size: 12px; font-weight: 500; transform: translateX(-50%); }
   .rotate-hint > .icon { width: 23px; height: 23px; stroke-width: 1.8; }.rotate-hint button { min-width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 20px; line-height: 1; }
@@ -416,6 +422,7 @@ button:focus:not(:focus-visible) { outline: none; }
 @media (orientation: portrait) and (max-height: 680px) {
   .home-view { top: 10%; }.title-first { font-size: 32px; }.title-main { font-size: 57px; }.home-subtitle { margin: 14px 0 19px; font-size: 15px; }.start-button { min-height: 53px; font-size: 20px; }
   .siren { width: 55%; bottom: 6%; }.result-view { top: 15%; }.result-count strong { font-size: 85px; }.result-view #ending-line { margin: 9px 0 15px; font-size: 15px; }.share-button { margin-top: 8px; }.voice-dock { bottom: 10%; }
+  .result-audio { bottom: 112px; }.result-audio .text-button { min-height: 42px; font-size: 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

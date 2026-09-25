@@ -73,6 +73,12 @@
       <section id="result-view" class="result-view" hidden>
         <h2><span class="result-prefix">你吸引了</span><span class="result-count"><strong id="result-number">0</strong><span>条船</span></span></h2>
         <p id="ending-line">船走远了，她还在等你</p>
+        <!-- 录音相关操作在**结算页**（V6 "你吸引了 N 条船" 这一页），不在分享卡上。
+             分享卡是竖版卡本身，只有"存图/返回"。 -->
+        <div class="result-audio">
+          <button type="button" class="text-button replay-again" id="replay-again" data-action="replay-recording" hidden>再听一遍我的录音</button>
+          <button type="button" class="text-button publish-note" id="publish-note" data-action="publish-note" hidden>把录音发布笔记</button>
+        </div>
         <div class="result-actions">
           <button type="button" class="primary-button" data-action="restart">再来一局</button>
           <button type="button" class="secondary-button" data-action="new-melody">换一段旋律</button>
@@ -101,8 +107,6 @@
         <p class="share-bottom">小声哼也行，她听得见</p>
       </article>
       <div class="share-controls">
-        <button type="button" class="text-button replay-again" id="replay-again" data-action="replay-recording" hidden>再听一遍我的录音</button>
-        <button type="button" class="text-button publish-note" id="publish-note" data-action="publish-note" hidden>把录音发布笔记</button>
         <span id="share-hint">截屏保存</span>
         <button type="button" class="text-button" data-action="close-share">返回</button>
       </div>

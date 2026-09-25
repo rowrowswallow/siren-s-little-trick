@@ -1,15 +1,18 @@
-/* 分享卡「再听一遍我的录音」按钮验证（v1.2）。
+/* 结算页两个录音按钮 + 逐音评级文字 + 录画布发笔记（v1.2）。
+ *
+ * 覆盖三块：
+ *   【1】 结算页「再听一遍我的录音」：位置（在 #result-view，**不在分享卡上**）与接线
+ *   【1b】逐音评级文字（Perfect / Great / Good / Miss）
+ *   【2】 显示策略真值表（纯函数）
+ *   【3】 录画布发笔记：平台红线、MIME 探测、base64 体积换算、体积闸门
  *
  * 为什么是这样一个测试：
  *   本环境下无法启动任何 Chromium 内核浏览器——Edge/Chrome 创建不了 Mojo 所需的命名管道
  *   （FATAL: platform_channel.cc:183 Check failed: 拒绝访问 0x5），
  *   playwright 也未安装。所以「真点一下」的端到端验证做不了。
  *
- * 作为替代，这里分两层把能验的都验掉：
- *   【1】静态接线：index.html 的按钮必须有 data-action="replay-recording"、初始 hidden，
- *        并且 main.js 里确实把它接进了 [data-action] 集合、点击分支和 API 调用。
- *   【2】显示策略：main.js 把按钮显隐抽成了纯函数 replayButtonState(sharing, hasRecording, playing)，
- *        这里逐条断言它的真值表——包括兜底模式（无录音）必须隐藏、播放中必须禁用。
+ * 作为替代：静态接线 + 纯策略真值表 + 纯数值闸门，三层把能验的都验掉。
+ * 渲染与实听仍需真机人工验证。
  */
 
 import { readFileSync } from 'node:fs';
@@ -46,11 +49,23 @@ console.log('[1] index.html 的按钮与 main.js 的接线');
 {
   const tag = html.match(/<button[^>]*data-action="replay-recording"[^>]*>[^<]*<\/button>/);
   await check('按钮存在且带 data-action="replay-recording"', () => tag);
-  await check('按钮初始为 hidden（未进入分享卡前不显示）',
+  await check('按钮初始为 hidden（未到结算页前不显示）',
     () => /data-action="replay-recording"[^>]*\bhidden\b/.test(tag[0]));
-  await check('按钮在分享卡里（.share-view 内）', () => {
-    const view = html.slice(html.indexOf('id="share-view"'));
-    return view.indexOf('replay-recording') !== -1;
+  // ⭐ 用户明确指出过一次：这两个录音按钮属于**结算页**（"你吸引了 N 条船"），不属于分享卡。
+  await check('⭐ 按钮在结算页 #result-view 内', () => {
+    const start = html.indexOf('id="result-view"');
+    const end = html.indexOf('</section>', start);
+    return html.slice(start, end).indexOf('replay-recording') !== -1;
+  });
+  await check('⭐ 按钮不在分享卡上（分享卡只留截屏保存 / 返回）', () => {
+    const start = html.indexOf('id="share-view"');
+    const end = html.indexOf('</section>', start);
+    const card = html.slice(start, end);
+    return card.indexOf('replay-recording') === -1 && card.indexOf('publish-note') === -1;
+  });
+  await check('两个录音按钮同处一行 .result-audio', () => {
+    return /<div class="result-audio">[\s\S]*?replay-recording[\s\S]*?<\/div>/.test(html) &&
+      /<div class="result-audio">[\s\S]*?publish-note[\s\S]*?<\/div>/.test(html);
   });
   await check('按钮文案是「再听一遍我的录音」',
     () => tag[0].indexOf('再听一遍我的录音') !== -1);
@@ -68,16 +83,19 @@ console.log('[1] index.html 的按钮与 main.js 的接线');
     () => main.indexOf('api.replayRecording()') !== -1);
   await check('replayAgain() 会先检查 state.hasRecording（兜底模式点了没反应要避免）',
     () => /function replayAgain\(\)[\s\S]{0,200}state\.hasRecording/.test(main));
-  await check('renderState 里用 replayButtonState 驱动显隐',
-    () => main.indexOf('replayButtonState(ui.sharing, state.hasRecording, recordingPlaying())') !== -1);
-  await check('分享卡上「截屏保存」在录制存在时让位（不再诱导手截屏）',
-    () => main.indexOf("el['share-hint'].hidden = !!state.hasRecording") !== -1);
-  await check('模块加载后分享卡不需要 rAF：有自清除的定时器链刷新文案',
+  await check('renderState 用结算页可见性（result）驱动显隐，不是分享卡开关',
+    () => main.indexOf('replayButtonState(onResultPage, state.hasRecording, recordingPlaying())') !== -1 &&
+      main.indexOf('var onResultPage = result;') !== -1);
+  await check('模块加载后结算页不需要 rAF：有自清除的定时器链刷新文案',
     () => main.indexOf('scheduleRecordingTick') !== -1);
   await check('resetRun 会清掉定时器（避免重开后残留）',
     () => /resetRun[\s\S]{0,900}clearTimeout\(recordingTimer\)/.test(main));
-  await check('样式表给按钮加了可见边框（否则和「返回」视觉权重相同）',
-    () => css.indexOf('.share-controls .replay-again') !== -1);
+  await check('样式表把这两个按钮的规则挂在 .result-audio 下',
+    () => css.indexOf('.result-audio .replay-again') !== -1 &&
+      css.indexOf('.result-audio .publish-note') !== -1);
+  await check('样式表不再把录音按钮的规则挂在 .share-controls 下',
+    () => css.indexOf('.share-controls .replay-again') === -1 &&
+      css.indexOf('.share-controls .publish-note') === -1);
 }
 
 // ================================================================ 1b. 逐音评级文字
@@ -348,4 +366,4 @@ if (fails.length) {
   for (const f of fails) console.log('  FAIL ' + f);
   process.exit(2);
 }
-console.log('分享卡「再听一遍」验证通过');
+console.log('结算页录音按钮 / 评级文字 / 录像发笔记 验证通过');

@@ -205,21 +205,25 @@
       controls.replay.disabled = phase !== 'LEARN_LOOP' || sub !== 'LISTEN' || ui.replayUsed;
       controls.replay.hidden = ui.fallback || tutorial;
     }
-    // Share card "listen again" (contract C1 `replayRecording`, C2 `hasRecording`).
-    // This is a *replay after* the finale finished, never a way to skip the finale itself.
+    // Result page: "再听一遍我的录音" (contract C1 `replayRecording`, C2 `hasRecording`).
+    // Lives on #result-view, NOT on the share card. It is a *replay after* the finale finished,
+    // never a way to skip the finale itself.
+    var onResultPage = result;   // RESULT | SHARE_CARD — both keep #result-view mounted behind the card
     if (controls['replay-recording']) {
-      var replayButton = replayButtonState(ui.sharing, state.hasRecording, recordingPlaying());
+      var replayButton = replayButtonState(onResultPage, state.hasRecording, recordingPlaying());
       controls['replay-recording'].hidden = !replayButton.shown;
       controls['replay-recording'].disabled = !replayButton.usable;
       controls['replay-recording'].textContent = replayButton.label;
     }
-    if (el['share-hint']) el['share-hint'].hidden = !!state.hasRecording;
-    // Share card: "把录音发布笔记" (records the replay off a canvas; no camera, no screen capture).
+    // The share hint only makes sense on the card itself.
+    if (el['share-hint']) el['share-hint'].hidden = false;
+    // Result page: "把录音发布笔记" (records the replay off a canvas; no camera, no screen capture).
     if (controls['publish-note']) {
       var canRecord = !!(window.MediaRecorder &&
         document.createElement('canvas').captureStream);
       var publishButton = publishButtonState(
-        ui.sharing, window.SirenShare && window.SirenShare.available && window.SirenShare.available(),
+        onResultPage,
+        window.SirenShare && window.SirenShare.available && window.SirenShare.available(),
         state.hasRecording, canRecord, ui.publish);
       controls['publish-note'].hidden = !publishButton.shown;
       controls['publish-note'].disabled = !publishButton.usable;
@@ -429,20 +433,24 @@
     });
   }
   /**
-   * Visibility policy for the share card's "listen again" button (contract C1/C2).
+   * Visibility policy for the result page's "listen again" button (contract C1/C2).
    *
-   * Pure and parameterised so `tools/test-share-replay.mjs` can assert it without a browser —
+   * ⚠️ 这**两个录音按钮在结算页**（`phase === 'RESULT' | 'SHARE_CARD'` 时可见的
+   *    `#result-view`），**不在分享卡上**。分享卡是那张竖版图，只有"截屏保存 / 返回"。
+   *    第一版误放到了分享卡，用户指出后已改。
+   *
+   * Pure and parameterised so `tools/test-result-actions.mjs` can assert it without a browser —
    * the render loop itself cannot be exercised in this environment (Edge/Chromium cannot start:
    * the sandbox denies the named pipes its Mojo IPC needs).
    *
-   * @param {boolean} sharing the share card is currently open (RESULT / SHARE_CARD only)
+   * @param {boolean} onResultPage the result view is on screen (RESULT / SHARE_CARD)
    * @param {boolean} hasRecording `getState().hasRecording`
    * @param {boolean} playing a replay is audible right now
    * @returns {{shown: boolean, usable: boolean, label: string}}
    */
-  function replayButtonState(sharing, hasRecording, playing) {
+  function replayButtonState(onResultPage, hasRecording, playing) {
     // Nothing to play back in RHYTHM_FALLBACK — there the player tapped a rhythm, no microphone.
-    var shown = !!sharing && !!hasRecording;
+    var shown = !!onResultPage && !!hasRecording;
     return {
       shown: shown,
       usable: shown && !playing,
@@ -456,20 +464,20 @@
   }
 
   /**
-   * Visibility/label policy for "把录音发布笔记" (share card).
+   * Visibility/label policy for "把录音发布笔记" (result page, not the share card).
    *
-   * Pure and parameterised for `tools/test-share-replay.mjs` — same reason as
+   * Pure and parameterised for `tools/test-result-actions.mjs` — same reason as
    * `replayButtonState`: no browser can be launched in this environment.
    *
-   * @param {boolean} sharing share card open
+   * @param {boolean} onResultPage the result view is on screen (RESULT / SHARE_CARD)
    * @param {boolean} hasBridge `window.xhs.miniTool` present (inside the container only)
    * @param {boolean} hasRecording `getState().hasRecording`
    * @param {boolean} canRecord `canvas.captureStream` + `MediaRecorder` both available
    * @param {string} progress '' | 'recording' | 'uploading' | 'done' | 'failed'
    * @returns {{shown:boolean, usable:boolean, label:string}}
    */
-  function publishButtonState(sharing, hasBridge, hasRecording, canRecord, progress) {
-    var shown = !!sharing && !!hasRecording && !!canRecord;
+  function publishButtonState(onResultPage, hasBridge, hasRecording, canRecord, progress) {
+    var shown = !!onResultPage && !!hasRecording && !!canRecord;
     var label = '把录音发布笔记';
     var usable = shown;
     if (progress === 'recording') { label = '正在录制…'; usable = false; }
@@ -956,7 +964,7 @@
     }
   }
 
-  // Exposed for the policy test (`tools/test-share-replay.mjs`). Deliberately published *before*
+  // Exposed for the policy test (`tools/test-result-actions.mjs`). Deliberately published *before*
   // the boot sequence below: that test runs without a browser, so anything after a boot-time DOM
   // call would never execute. Not part of the game's surface; no other Siren module is involved.
   window.__sirenShareReplay = {

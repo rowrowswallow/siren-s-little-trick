@@ -1,0 +1,27 @@
+fix(ui): 录音按钮移到结算页；测试文件改名到名副其实
+
+用户指出：「再听一遍按钮和发布笔记按钮是在结算页，不是在分享卡页」。
+第一版把两个按钮放在了分享卡的 .share-controls 里，位置错了。
+
+位置修正
+- 「再听一遍我的录音」和「把录音发布笔记」移到 #result-view（结算页，
+  "你吸引了 N 条船" 那一页），新起一行 .result-audio
+- 分享卡只保留「截屏保存 / 返回」，它本来就是那张要保存的竖版图
+- 显隐判据从 ui.sharing（分享卡是否打开）改为 onResultPage（结算页是否可见）
+- 竖屏结算页是绝对定位布局，.result-audio 放在 bottom:118px（.result-actions 上方），
+  短屏（max-height:680px）单独调为 112px
+- CSS 规则从 .share-controls 迁到 .result-audio
+
+加双向断言钉住位置（test-result-actions 的【1】节）
+- ⭐ 按钮在 #result-view 内
+- ⭐ 按钮**不在** #share-view 内（反向断言，防止再次放错）
+- 两个按钮同处一行 .result-audio
+- CSS 挂在 .result-audio 下、且不再挂在 .share-controls 下
+
+测试文件改名（名字已与内容不符）
+- tools/test-share-replay.mjs → tools/test-result-actions.mjs
+  它现在覆盖三块：结算页两个录音按钮、逐音评级文字、录画布发笔记
+- package.json / README / 契约 / 规格问题清单 / main.js / 分享卡注释 同步改名
+- 文件头注释与结尾输出文案一并更正
+
+验证：289 项 + 8 个生命周期场景全绿。两版产物字节相同（986KB）。
