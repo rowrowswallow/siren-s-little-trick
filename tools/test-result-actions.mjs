@@ -251,11 +251,14 @@ console.log('[3] 录画布发笔记（share-video.js）');
 
 // ================================================================ 2. 显示策略真值表
 
-console.log('');
-console.log('[2] replayButtonState 真值表（纯策略，无需浏览器）');
-{
-  // 只加载 main.js。它开头就检查 window.Siren，缺失时直接 return，
-  // 所以先备一个最小 api 桩，保证函数定义与末尾的导出能执行到。
+/**
+ * 在无浏览器环境里加载 game/js/main.js，只为了拿到它导出的策略函数。
+ *
+ * main.js 开头检查 window.Siren，缺失时直接 return，所以先备一个最小 api 桩，
+ * 保证函数定义与末尾的导出能执行到。启动路径（renderState / resize / loadImage）
+ * 注定会在这种桩里抛错，与策略函数无关，由调用方吞掉。
+ */
+function makeMainSandbox() {
   const sandbox = {
     window: null,
     document: {
@@ -317,21 +320,26 @@ console.log('[2] replayButtonState 真值表（纯策略，无需浏览器）');
   });
 
   // main.js 的启动路径（renderState / resize / loadImage）注定会在这种无浏览器桩里抛错，
-  // 但那与本节要验的策略函数无关——策略函数与导出都发生在启动之前。
+  // 但那与策略函数无关——策略函数与导出都发生在启动之前。
   // 所以这里明确吞掉启动异常，只要求策略函数可用。
   try {
     vm.runInContext(main, sandbox, { filename: 'main.js' });
   } catch (e) {
     console.log('    （已忽略 main.js 启动路径的异常，与策略无关：' + e.constructor.name + '）');
   }
+  return sandbox;
+}
 
-  const api = sandbox.window.__sirenShareReplay;
+console.log('');
+console.log('[2] replayButtonState 真值表（纯策略，无需浏览器）');
+{
+  const api = makeMainSandbox().window.__sirenShareReplay;
   await check('main.js 暴露了 replayButtonState 供策略测试', () => !!api && typeof api.replayButtonState === 'function');
 
   const state = api.replayButtonState;
 
-  // 正常路径：分享卡 + 有录音 + 未播放 → 显示且可点
-  await check('分享卡 + 有录音 + 未播放 → 显示、可点、文案正常', () => {
+  // 正常路径：结算页 + 有录音 + 未播放 → 显示且可点
+  await check('结算页 + 有录音 + 未播放 → 显示、可点、文案正常', () => {
     const r = state(true, true, false);
     return r.shown === true && r.usable === true && r.label === '再听一遍我的录音';
   });
@@ -345,13 +353,85 @@ console.log('[2] replayButtonState 真值表（纯策略，无需浏览器）');
     const r = state(true, false, false);
     return r.shown === false && r.usable === false;
   });
-  // 没打开分享卡 → 隐藏
-  await check('未打开分享卡 → 隐藏', () => state(false, true, false).shown === false);
-  await check('未打开分享卡 + 无录音 → 隐藏', () => state(false, false, false).shown === false);
+  // 不在结算页 → 隐藏
+  await check('不在结算页 → 隐藏', () => state(false, true, false).shown === false);
+  await check('不在结算页 + 无录音 → 隐藏', () => state(false, false, false).shown === false);
   // 边界：绝不出现「显示但不可用且不在播放」的死按钮
   await check('不存在「显示了却点不动」的死按钮（非播放态一律可用）', () => {
-    return [[true, true], [true, false], [false, true], [false, false]].every(([sharing, has]) => {
-      const r = state(sharing, has, false);
+    return [[true, true], [true, false], [false, true], [false, false]].every(([onResult, has]) => {
+      const r = state(onResult, has, false);
+      return r.shown === false || r.usable === true;
+    });
+  });
+}
+
+// ================================================================ 2b. 发布按钮策略
+
+console.log('');
+console.log('[2b] publishButtonState 真值表（结算页「把录音发布笔记」）');
+{
+  // 复用上一节搭好的 sandbox：__sirenShareReplay 上同时导出了 publishButtonState
+  const sandbox = makeMainSandbox();
+  const api = sandbox.window.__sirenShareReplay;
+  await check('main.js 暴露了 publishButtonState 供策略测试',
+    () => !!api && typeof api.publishButtonState === 'function');
+
+  const pub = api.publishButtonState;
+
+  await check('结算页 + 有录音 + 可录制 → 显示、可点', () => {
+    const r = pub(true, true, true, '');
+    return r.shown === true && r.usable === true && r.label === '把录音发布笔记';
+  });
+  // ⭐ 用户明确要求：按钮上不要"（需在小红书里打开）"这类括号补充说明。
+  //    这里断言的是**函数真正返回的文案**，不是扫源码——注释里会提到那个写法（防回归），
+  //    扫源码会被自己的注释误伤（这个坑本项目踩过三次）。
+  await check('⭐ 按钮文案不含括号补充说明（需在小红书里打开）', () => {
+    const labels = ['', 'recording', 'uploading', 'done', 'failed']
+      .map((p) => pub(true, true, true, p).label);
+    return labels.every((l) => l.indexOf('（') === -1 && l.indexOf('(') === -1);
+  });
+  await check('⭐ 任何输入组合下文案都不会冒出环境提示', () => {
+    const out = [];
+    for (const onResult of [true, false]) {
+      for (const has of [true, false]) {
+        for (const can of [true, false]) {
+          for (const p of ['', 'recording', 'uploading', 'done', 'failed']) {
+            out.push(pub(onResult, has, can, p).label);
+          }
+        }
+      }
+    }
+    // 只允许这五种文案
+    const allowed = ['把录音发布笔记', '正在录制…', '正在发布…', '已发布'];
+    return out.every((l) => allowed.indexOf(l) !== -1);
+  });
+  await check('文案就是「把录音发布笔记」，不随环境变化', () => {
+    return pub(true, true, true, '').label === '把录音发布笔记' &&
+      pub(true, true, true, 'failed').label === '把录音发布笔记';
+  });
+  await check('录制中 → 显示但禁用，文案「正在录制…」', () => {
+    const r = pub(true, true, true, 'recording');
+    return r.shown === true && r.usable === false && r.label === '正在录制…';
+  });
+  await check('发布中 → 显示但禁用，文案「正在发布…」', () => {
+    const r = pub(true, true, true, 'uploading');
+    return r.shown === true && r.usable === false && r.label === '正在发布…';
+  });
+  await check('已发布 → 禁用，文案「已发布」（防重复提交）', () => {
+    const r = pub(true, true, true, 'done');
+    return r.shown === true && r.usable === false && r.label === '已发布';
+  });
+  await check('失败 → 回到可点（允许重试）', () => {
+    const r = pub(true, true, true, 'failed');
+    return r.shown === true && r.usable === true;
+  });
+  await check('⭐ 兜底模式（无录音）→ 隐藏', () => pub(true, false, true, '').shown === false);
+  await check('设备不支持录制 → 隐藏（宁可不显示，也不给一个必然失败的按钮）',
+    () => pub(true, true, false, '').shown === false);
+  await check('不在结算页 → 隐藏', () => pub(false, true, true, '').shown === false);
+  await check('不存在「显示了却点不动」的死按钮（非进行中一律可用）', () => {
+    return ['', 'failed'].every((p) => {
+      const r = pub(true, true, true, p);
       return r.shown === false || r.usable === true;
     });
   });

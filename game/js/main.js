@@ -222,9 +222,7 @@
       var canRecord = !!(window.MediaRecorder &&
         document.createElement('canvas').captureStream);
       var publishButton = publishButtonState(
-        onResultPage,
-        window.SirenShare && window.SirenShare.available && window.SirenShare.available(),
-        state.hasRecording, canRecord, ui.publish);
+        onResultPage, state.hasRecording, canRecord, ui.publish);
       controls['publish-note'].hidden = !publishButton.shown;
       controls['publish-note'].disabled = !publishButton.usable;
       controls['publish-note'].textContent = publishButton.label;
@@ -470,13 +468,16 @@
    * `replayButtonState`: no browser can be launched in this environment.
    *
    * @param {boolean} onResultPage the result view is on screen (RESULT / SHARE_CARD)
-   * @param {boolean} hasBridge `window.xhs.miniTool` present (inside the container only)
    * @param {boolean} hasRecording `getState().hasRecording`
    * @param {boolean} canRecord `canvas.captureStream` + `MediaRecorder` both available
    * @param {string} progress '' | 'recording' | 'uploading' | 'done' | 'failed'
    * @returns {{shown:boolean, usable:boolean, label:string}}
+   *
+   * ⚠️ 按钮文案不受"在不在小红书里"影响——**不要**写成「发布笔记（需在小红书里打开）」
+   *    那种带括号补充说明的写法（用户明确要求删掉）。
+   *    bridge 缺失只在**点击之后**用一句技术提示告知，见 publishNote 的 NO_BRIDGE 分支。
    */
-  function publishButtonState(onResultPage, hasBridge, hasRecording, canRecord, progress) {
+  function publishButtonState(onResultPage, hasRecording, canRecord, progress) {
     var shown = !!onResultPage && !!hasRecording && !!canRecord;
     var label = '把录音发布笔记';
     var usable = shown;
@@ -484,13 +485,7 @@
     else if (progress === 'uploading') { label = '正在发布…'; usable = false; }
     else if (progress === 'done') { label = '已发布'; usable = false; }
     // 'failed' 回到可点，玩家可以再试一次
-    return {
-      shown: shown,
-      usable: usable,
-      // The bridge only exists inside the container; in a desktop browser the recording itself
-      // works (it is plain Web APIs) but there is nothing to post to.
-      label: (shown && !hasBridge) ? '发布笔记（需在小红书里打开）' : label
-    };
+    return { shown: shown, usable: usable, label: label };
   }
 
   /** error code → 玩家可见的一句话。只描述设备/网络，不评价演唱（P4/§8.1）。 */
