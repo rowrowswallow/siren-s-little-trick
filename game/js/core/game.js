@@ -180,7 +180,13 @@
       shipsTotal: CFG.FLEET_TOTAL,
       shipsSpawned: shipsSpawned,
       shipsWrecked: shipsWrecked,
-      seed: seed
+      seed: seed,
+      /**
+       * v1.2（契约 C2）：是否存在可回放的玩家录音。
+       * 兜底模式（RHYTHM_FALLBACK，玩家打拍子）**没有录音** → false，
+       * 前端据此隐藏或禁用「再听一遍」按钮。前端自己推断会误判这一情形。
+       */
+      hasRecording: pcmPhrases.length > 0
     };
   }
 
@@ -927,11 +933,38 @@
     var t0 = ctx.currentTime + 0.06;
     src.start(t0);
     var playedMs = naturalMs / src.playbackRate.value;
-    replayStopAt = t0 + playedMs / 1000 + 0.05;
+    // ⚠️ 这里曾写成 `t0 + playedMs/1000 + 0.05`——那是 AudioContext 的秒数，
+    //    和 monoNow() 的毫秒混在一个变量里。该变量目前无人读取（死状态），
+    //    但单位必须统一成 monoNow() 毫秒，避免以后有人拿它做判断。
+    replayStopAt = monoNow() + playedMs + 50;
     replaySource = src;
 
     if (!emit('player:replay', { durationMs: Math.round(playedMs), parts: srcParts })) return 0;
     return playedMs;
+  }
+
+  /**
+   * 再听一遍玩家录音（v1.2，契约 C1）。
+   *
+   * ⚠️ 与 FINALE 的自动回放**不是同一件事**，不要合并：
+   *    · FINALE 那段回放**不允许跳过**（产品决策），前端在 FINALE 期间不该给出口；
+   *    · 本方法只在**回放已经完整结束之后**（RESULT / SHARE_CARD）才可用，
+   *      是"补听"，不是"跳过"。
+   *    若将来允许在 FINALE 中途重听，等于推翻"不允许跳过"，需先改 PRD 与契约 C5。
+   *
+   * 回放会重新广播一次 `player:replay`（载荷与 FINALE 那次同构），
+   * 前端据此重启波形/高亮动画。
+   *
+   * @returns {boolean} 是否真的开始回放（兜底模式没有录音 → false）
+   */
+  function replayRecording() {
+    if (phase !== 'RESULT' && phase !== 'SHARE_CARD') return false;
+    if (!pcmPhrases.length) return false;
+    // 连点保护：先停掉上一次，避免两段录音叠着放
+    stopPlayerRecording();
+    var playedMs = playPlayerRecording();
+    if (playedMs <= 0) return false;
+    return true;
   }
 
   /** 停止玩家录音回放（abort / 重开时调用，避免残留播放） */
@@ -1237,6 +1270,7 @@
     init: init,
     start: start,
     replayPhrase: replayPhrase,
+    replayRecording: replayRecording,
     skipTutorial: skipTutorial,
     abort: abort,
     on: on,

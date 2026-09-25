@@ -366,12 +366,12 @@ const loadedOk = LOAD_ORDER.every((rel) => {
 });
 check('10 个模块按 D2 顺序全部加载', loadedOk, LOAD_ORDER.length + ' 个文件');
 
-const CONTRACT_API = ['init', 'start', 'replayPhrase', 'abort', 'on', 'off', 'getState'];
+const CONTRACT_API = ['init', 'start', 'replayPhrase', 'replayRecording', 'skipTutorial', 'abort', 'on', 'off', 'getState'];
 const missingApi = CONTRACT_API.filter((k) => typeof Siren[k] !== 'function');
-check('契约 C1 的 8 个成员齐备', missingApi.length === 0,
+check('契约 C1 的 10 个成员齐备', missingApi.length === 0,
   missingApi.length ? '缺 ' + missingApi.join(', ') : CONTRACT_API.concat(['version']).join(', '));
-check('version === "1.1.0"（契约 C1，v1.1.0 起含 TUTORIAL/skipTutorial）',
-  Siren.version === '1.1.0', String(Siren.version));
+check('version === "1.2.0"（契约 C1，v1.2 起含 replayRecording）',
+  Siren.version === '1.2.0', String(Siren.version));
 check('window.Siren 上未暴露内部诊断接口（P4 收窄）',
   !Siren._scoreAttempt && !Siren._scoreAttemptVerbose,
   '顶层可调用成员：' + CONTRACT_API.join(', '));
@@ -404,7 +404,7 @@ console.log('');
 console.log('[3] init() 与状态快照（契约 C1/C2）');
 const initState = await Siren.init({ seed: 4821 });
 check('init 返回 Promise 且解析为状态快照', !!initState && typeof initState === 'object');
-const C2_FIELDS = ['phase', 'phraseIndex', 'totalPhrases', 'subPhase', 'shipsTotal', 'shipsSpawned', 'shipsWrecked', 'seed'];
+const C2_FIELDS = ['phase', 'phraseIndex', 'totalPhrases', 'subPhase', 'shipsTotal', 'shipsSpawned', 'shipsWrecked', 'seed', 'hasRecording'];
 check('快照含契约 C2 全部字段', C2_FIELDS.every((k) => k in initState), Object.keys(initState).join(', '));
 check('初始 phase = HOME', initState.phase === 'HOME', initState.phase);
 check('totalPhrases = 5（D9.1）', initState.totalPhrases === 5, String(initState.totalPhrases));
@@ -636,6 +636,33 @@ check('有乐句打出真实分数（评分链连通）',
   check('单句 PCM 不超过单句上限（超出会被静默丢弃）',
     st.samplesPerPhraseMax <= st.pcmMaxSamples,
     st.samplesPerPhraseMax + ' / ' + st.pcmMaxSamples + ' 样本');
+}
+
+// ---- v1.2「再听一遍我的录音」（契约 C1 的 replayRecording / C2 的 hasRecording）
+// ⚠️ 它只在 RESULT / SHARE_CARD 可用——**不是**终局回放的跳过按钮。
+//    FINALE 那段回放仍然不允许跳过（产品决策，见契约 C5）。
+{
+  const st = Siren.getState();
+  check('结算页 hasRecording = true（前端据此显示"再听一遍"）',
+    st.hasRecording === true, String(st.hasRecording));
+
+  const before = ofType('player:replay').length;
+  const okFromResult = Siren.replayRecording();
+  check('结算页 replayRecording() 返回 true', okFromResult === true, String(okFromResult));
+  check('再听一遍会重新广播 player:replay（前端据此重启波形动画）',
+    ofType('player:replay').length === before + 1,
+    before + ' → ' + ofType('player:replay').length);
+  const last = ofType('player:replay').at(-1);
+  check('重播载荷与终局那次同构（durationMs + parts[]）',
+    !!last && typeof last.payload.durationMs === 'number' && Array.isArray(last.payload.parts),
+    last ? JSON.stringify({ d: last.payload.durationMs, n: last.payload.parts.length }) : '(无)');
+
+  // 连点保护：第二次调用仍应成功，但不能出现两段录音叠着放
+  const srcBefore = audioStub.created.bufferSources;
+  const okTwice = Siren.replayRecording();
+  check('连点两次不叠加播放（旧 source 被停掉）',
+    okTwice === true && audioStub.created.bufferSources === srcBefore + 1,
+    'bufferSource ' + srcBefore + ' → ' + audioStub.created.bufferSources);
 }
 
 // ================================================================ 4b
@@ -1004,6 +1031,12 @@ check('兜底模式每波仍 20 条、共 100 条（分数换算一致）',
 check('兜底模式打出真实分数（节奏评分链连通）',
   !!fbFinale && fbFinale.payload.wreckedTotal > 0,
   fbFinale ? 'wreckedTotal=' + fbFinale.payload.wreckedTotal + '（打拍时刻受虚拟时钟量化，非精确节拍）' : '(无)');
+// v1.2：兜底模式是**打拍子**，没有麦克风数据 → 没有录音可放。
+// 前端若自己用「是否进过 FINALE」推断，这里就会误显示"再听一遍"按钮。
+check('兜底模式 hasRecording = false（无麦克风数据）',
+  Siren.getState().hasRecording === false, String(Siren.getState().hasRecording));
+check('兜底模式 replayRecording() 返回 false（没有录音可放）',
+  Siren.replayRecording() === false, String(Siren.replayRecording()));
 Siren.abort();
 micMode = 'grant';
 
