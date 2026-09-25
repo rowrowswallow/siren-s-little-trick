@@ -349,6 +349,9 @@ button:focus:not(:focus-visible) { outline: none; }
    visible outline so it reads as the primary action of the card's control row. */
 .share-controls .replay-again { border: 2px solid #183f65; background: #fffaf0; color: #183f65; }
 .share-controls .replay-again:disabled { border-color: #b9c6cc; color: #7d8b91; background: #fffaf0; }
+/* Share card "把录音发布笔记". Filled to read as the primary action of the row. */
+.share-controls .publish-note { border: 2px solid #183f65; background: #183f65; color: #fffaf0; }
+.share-controls .publish-note:disabled { border-color: #b9c6cc; background: #b9c6cc; color: #f3f6f7; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .stage.is-sharing { visibility: hidden; }
 

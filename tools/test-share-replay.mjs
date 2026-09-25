@@ -23,9 +23,14 @@ const css = read('game/style.css');
 
 let pass = 0;
 const fails = [];
-function check(name, fn) {
+/**
+ * 断言。**支持返回 Promise**——异步断言必须被 await，否则会"假通过"
+ * （Promise 永远是真值，同步写法看不出失败，正是本项目反复踩到的那类坑）。
+ */
+async function check(name, fn) {
   try {
-    assert.ok(fn() !== false, name);
+    const value = await fn();
+    assert.ok(value !== false, '断言返回了 false');
     pass += 1;
     console.log('    OK   ' + name);
   } catch (e) {
@@ -40,38 +45,38 @@ console.log('');
 console.log('[1] index.html 的按钮与 main.js 的接线');
 {
   const tag = html.match(/<button[^>]*data-action="replay-recording"[^>]*>[^<]*<\/button>/);
-  check('按钮存在且带 data-action="replay-recording"', () => tag);
-  check('按钮初始为 hidden（未进入分享卡前不显示）',
+  await check('按钮存在且带 data-action="replay-recording"', () => tag);
+  await check('按钮初始为 hidden（未进入分享卡前不显示）',
     () => /data-action="replay-recording"[^>]*\bhidden\b/.test(tag[0]));
-  check('按钮在分享卡里（.share-view 内）', () => {
+  await check('按钮在分享卡里（.share-view 内）', () => {
     const view = html.slice(html.indexOf('id="share-view"'));
     return view.indexOf('replay-recording') !== -1;
   });
-  check('按钮文案是「再听一遍我的录音」',
+  await check('按钮文案是「再听一遍我的录音」',
     () => tag[0].indexOf('再听一遍我的录音') !== -1);
-  check('按钮不是 "跳过" 字样（FINALE 不允许跳过，避免语义混淆）',
+  await check('按钮不是 "跳过" 字样（FINALE 不允许跳过，避免语义混淆）',
     () => tag[0].indexOf('跳过') === -1);
 
-  check('main.js 注册了 [data-action] 集合（按钮会被 controls 收集）',
+  await check('main.js 注册了 [data-action] 集合（按钮会被 controls 收集）',
     () => main.indexOf("querySelectorAll('[data-action]')") !== -1);
-  check('点击分支调用了 api.replayRecording() 而不是 replayPhrase()', () => {
+  await check('点击分支调用了 api.replayRecording() 而不是 replayPhrase()', () => {
     const branch = main.slice(main.indexOf("action === 'replay-recording'"));
     const line = branch.slice(0, branch.indexOf('\n'));
     return line.indexOf('replayAgain()') !== -1;
   });
-  check('replayAgain() 内部调用 api.replayRecording()',
+  await check('replayAgain() 内部调用 api.replayRecording()',
     () => main.indexOf('api.replayRecording()') !== -1);
-  check('replayAgain() 会先检查 state.hasRecording（兜底模式点了没反应要避免）',
+  await check('replayAgain() 会先检查 state.hasRecording（兜底模式点了没反应要避免）',
     () => /function replayAgain\(\)[\s\S]{0,200}state\.hasRecording/.test(main));
-  check('renderState 里用 replayButtonState 驱动显隐',
+  await check('renderState 里用 replayButtonState 驱动显隐',
     () => main.indexOf('replayButtonState(ui.sharing, state.hasRecording, recordingPlaying())') !== -1);
-  check('分享卡上「截屏保存」在录制存在时让位（不再诱导手截屏）',
+  await check('分享卡上「截屏保存」在录制存在时让位（不再诱导手截屏）',
     () => main.indexOf("el['share-hint'].hidden = !!state.hasRecording") !== -1);
-  check('模块加载后分享卡不需要 rAF：有自清除的定时器链刷新文案',
+  await check('模块加载后分享卡不需要 rAF：有自清除的定时器链刷新文案',
     () => main.indexOf('scheduleRecordingTick') !== -1);
-  check('resetRun 会清掉定时器（避免重开后残留）',
+  await check('resetRun 会清掉定时器（避免重开后残留）',
     () => /resetRun[\s\S]{0,900}clearTimeout\(recordingTimer\)/.test(main));
-  check('样式表给按钮加了可见边框（否则和「返回」视觉权重相同）',
+  await check('样式表给按钮加了可见边框（否则和「返回」视觉权重相同）',
     () => css.indexOf('.share-controls .replay-again') !== -1);
 }
 
@@ -80,40 +85,149 @@ console.log('[1] index.html 的按钮与 main.js 的接线');
 console.log('');
 console.log('[1b] attempt:note 的评级文字（用户明确要求）');
 {
-  check('main.js 有 TIER_TEXT 映射四个档位', () => {
+  await check('main.js 有 TIER_TEXT 映射四个档位', () => {
     const m = main.indexOf('var TIER_TEXT');
     if (m === -1) return false;
     const seg = main.slice(m, m + 220);
     return ['perfect', 'great', 'good', 'miss'].every((t) => seg.indexOf(t + ":") !== -1);
   });
-  check('每个音符节点都带 .tier-label 子元素', () => {
+  await check('每个音符节点都带 .tier-label 子元素', () => {
     return /createElement\('span'\)[\s\S]{0,400}className = 'tier-label'/.test(main);
   });
-  check('onNote 里把文字写进 .tier-label', () => {
+  await check('onNote 里把文字写进 .tier-label', () => {
     return /function onNote[\s\S]{0,900}querySelector\('\.tier-label'\)/.test(main);
   });
-  check('新乐句开始时清空上一句的文字（不残留旧评级）', () => {
+  await check('新乐句开始时清空上一句的文字（不残留旧评级）', () => {
     return /attemptStart[\s\S]{0,600}tier-label[\s\S]{0,120}textContent = ''/.test(main);
   });
-  check('CSS 定义了 .tier-label 与浮动动画', () => {
+  await check('CSS 定义了 .tier-label 与浮动动画', () => {
     return css.indexOf('.tier-label {') !== -1 &&
       css.indexOf('.tier-label.show') !== -1 &&
       css.indexOf('@keyframes tier-float') !== -1;
   });
   // 文字放在音符下方而不是上方：上方已有装饰杆，且 dock 会裁掉溢出
-  check('文字定位在音符下方（top: calc(100% + …)），不会被 dock 裁掉',
+  await check('文字定位在音符下方（top: calc(100% + …)），不会被 dock 裁掉',
     () => /\.tier-label \{[^}]*top: calc\(100% \+/.test(css));
   // 宽度：7 个音时屏幕上只隔约 25px，全大写会横向压到邻居
-  check('用首字母大写而不是全大写（避免 7 音时横向重叠）', () => {
+  await check('用首字母大写而不是全大写（避免 7 音时横向重叠）', () => {
     const m = main.indexOf('var TIER_TEXT');
     const seg = main.slice(m, m + 220);
     return seg.indexOf('PERFECT') === -1 && seg.indexOf("perfect: 'Perfect'") !== -1;
   });
   // 不能被误当成诊断文案：全仓库不得出现指向性话术
-  check('没有引入指向性诊断文案（第 N 个音 / 跑调 / 大声一点）', () => {
+  await check('没有引入指向性诊断文案（第 N 个音 / 跑调 / 大声一点）', () => {
     const banned = ['第', '跑调', '大声一点', '别害羞'];
     const seg = main.slice(main.indexOf('var TIER_TEXT'), main.indexOf('var TIER_TEXT') + 400);
     return !banned.some((w) => seg.indexOf(w) !== -1);
+  });
+}
+
+// ================================================================ 3. 录像发笔记
+
+console.log('');
+console.log('[3] 录画布发笔记（share-video.js）');
+{
+  const shareSrc = read('game/js/share-video.js');
+  const htmlSrc = html;
+  /**
+   * 去掉注释后再扫描。
+   * ⚠️ 必须剥注释：这些文件的注释里**正面写着**"不用 getDisplayMedia，因为平台禁止"，
+   *    直接扫源码会把那行解释当成违规（第一版就是这么误报的）。
+   *    selfcheck 的【7】同样先剥注释再扫，理由一致。
+   */
+  const stripComments = (src) => src
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1 ');
+  const shareCode = stripComments(shareSrc);
+
+  await check('index.html 引入了 share-video.js', () => htmlSrc.indexOf('js/share-video.js') !== -1);
+  await check('share-video.js 在 main.js 之前加载（main 要用 window.SirenShare）', () => {
+    return htmlSrc.indexOf('js/share-video.js') < htmlSrc.indexOf('js/main.js');
+  });
+
+  // 平台红线：不得出现录屏 API；也不得请求摄像头
+  await check('⭐ 不使用 getDisplayMedia（平台明令禁止录屏）',
+    () => shareCode.indexOf('getDisplayMedia') === -1);
+  await check('⭐ 不请求摄像头（video 约束 / facingMode 都不出现）',
+    () => shareCode.indexOf('facingMode') === -1 && !/video\s*:\s*(true|\{)/.test(shareCode));
+  await check('不请求任何麦克风（录音来自已经拿到的音频图，不重新 getUserMedia）',
+    () => shareCode.indexOf('getUserMedia') === -1);
+  await check('只用标准 Web API 录画布', () => {
+    return shareCode.indexOf('captureStream') !== -1 &&
+      shareSrc.indexOf('MediaRecorder') !== -1 &&
+      shareSrc.indexOf('createMediaStreamDestination') !== -1;
+  });
+
+  // 加载模块（window 桩里没有 Siren，模块必须能安全加载）
+  const sandbox = { console };
+  sandbox.window = sandbox;
+  // 注意：不要提供 xhs —— 普通浏览器里就是没有
+  sandbox.MediaRecorder = function () {};
+  sandbox.MediaRecorder.isTypeSupported = () => false;
+  vm.createContext(sandbox);
+  vm.runInContext(shareSrc, sandbox, { filename: 'share-video.js' });
+
+  const S = sandbox.window.SirenShare;
+  await check('模块加载后挂上 window.SirenShare', () => !!S && typeof S.publishRecording === 'function');
+  await check('暴露 _internals 供离线测', () => !!S._internals);
+
+  const I = S._internals;
+
+  // ---- MIME 选择：容器基线 Chrome 61，codecs 支持面因机型而异，必须逐个探测
+  await check('按优先级挑 vp8（兼容面最广）',
+    () => I.pickMime(['video/webm;codecs=vp9', 'video/webm;codecs=vp8']) === 'video/webm;codecs=vp8');
+  await check('不支持 vp8 时退到 vp9', () => I.pickMime(['video/webm;codecs=vp9']) === 'video/webm;codecs=vp9');
+  await check('都不支持时返回空串（由调用方判 NO_SUPPORTED_MIME）',
+    () => I.pickMime([]) === '' && I.pickMime(undefined) === '');
+
+  // ---- base64 体积换算：这是整套方案的硬约束（单条 base64 解码后 ≤1 MiB）
+  await check('base64 长度 → 字节数（含 = 补位）', () => {
+    // 'AAAA' (4 字符, 无补位) → 3 字节
+    return I.base64Bytes('AAAA') === 3 &&
+      I.base64Bytes('AAA=') === 2 &&
+      I.base64Bytes('AA==') === 1 &&
+      I.base64Bytes('') === 0;
+  });
+  await check('data:uri 体积按解码后字节算，不是字符串长度', () => {
+    const uri = 'data:video/webm;base64,' + 'A'.repeat(4000);
+    return I.dataUriBytes(uri) === 3000;
+  });
+  await check('畸形 data:uri（没有逗号）算 0，不抛异常', () => I.dataUriBytes('data:video/webm') === 0);
+
+  // ---- 体积闸门
+  await check('恰好等于上限 → 放行', () => {
+    const b64 = 'A'.repeat(Math.ceil(I.MAX_VIDEO_BYTES / 3) * 4);
+    const r = I.checkSize('data:video/webm;base64,' + b64);
+    return r.ok === true && r.bytes >= I.MAX_VIDEO_BYTES;
+  });
+  await check('⭐ 超过上限 → 拦下并给出 TOO_LARGE（不靠"应该能过"去赌）', () => {
+    const b64 = 'A'.repeat(Math.ceil(I.MAX_VIDEO_BYTES * 1.2 / 3) * 4);
+    const r = I.checkSize('data:video/webm;base64,' + b64);
+    return r.ok === false && r.reason === 'TOO_LARGE' && r.bytes > r.limit;
+  });
+  await check('空内容 → EMPTY', () => I.checkSize('data:video/webm;base64,') === undefined ? false : I.checkSize('').reason === 'EMPTY');
+  await check('上限不超过容器硬限（单条 base64 解码 ≤1 MiB）',
+    () => I.MAX_VIDEO_BYTES <= 1024 * 1024);
+
+  // ---- 码率与时长换算：真机调参就看这两个数
+  await check('实测码率 = 字节×8 / 秒数', () => I.actualBitrate(100000, 20000) === 40000);
+  await check('时长为 0 时码率算 0，不产生 Infinity', () => I.actualBitrate(1000, 0) === 0);
+  await check('给定码率下的可用时长', () => {
+    const secs = I.secondsUntilLimit(400000);
+    return secs > 10 && secs < 20;   // 400kbps + 750KB ≈ 15.4s
+  });
+  await check('目标码率 × 目标时长不超过体积上限（设计自洽）', () => {
+    const est = I.secondsUntilLimit(400000);
+    return est >= 13;   // 实测一局回放约 13.4s
+  });
+
+  // ---- 无 bridge 时必须如实返回 NO_BRIDGE，而不是假装成功
+  await check('⭐ 普通浏览器（无 window.xhs）→ NO_BRIDGE，不静默假装成功',
+    () => S.available() === false);
+  await check('publishRecording 在无 bridge 时返回 NO_BRIDGE', () => {
+    let out = null;
+    S.publishRecording({ durationMs: 1000 }).then((r) => { out = r; });
+    return new Promise((resolve) => setTimeout(() => resolve(out && out.ok === false && out.code === 'NO_BRIDGE'), 0));
   });
 }
 
@@ -194,30 +308,30 @@ console.log('[2] replayButtonState 真值表（纯策略，无需浏览器）');
   }
 
   const api = sandbox.window.__sirenShareReplay;
-  check('main.js 暴露了 replayButtonState 供策略测试', () => !!api && typeof api.replayButtonState === 'function');
+  await check('main.js 暴露了 replayButtonState 供策略测试', () => !!api && typeof api.replayButtonState === 'function');
 
   const state = api.replayButtonState;
 
   // 正常路径：分享卡 + 有录音 + 未播放 → 显示且可点
-  check('分享卡 + 有录音 + 未播放 → 显示、可点、文案正常', () => {
+  await check('分享卡 + 有录音 + 未播放 → 显示、可点、文案正常', () => {
     const r = state(true, true, false);
     return r.shown === true && r.usable === true && r.label === '再听一遍我的录音';
   });
   // 播放中 → 仍显示但禁用，文案改为正在播放
-  check('播放中 → 仍显示但禁用，文案变「正在播放…」', () => {
+  await check('播放中 → 仍显示但禁用，文案变「正在播放…」', () => {
     const r = state(true, true, true);
     return r.shown === true && r.usable === false && r.label === '正在播放…';
   });
   // ⭐ 兜底模式：没有录音 → 必须隐藏（这是 hasRecording 存在的理由）
-  check('⭐ 兜底模式（无录音）→ 隐藏（前端不能自己推断）', () => {
+  await check('⭐ 兜底模式（无录音）→ 隐藏（前端不能自己推断）', () => {
     const r = state(true, false, false);
     return r.shown === false && r.usable === false;
   });
   // 没打开分享卡 → 隐藏
-  check('未打开分享卡 → 隐藏', () => state(false, true, false).shown === false);
-  check('未打开分享卡 + 无录音 → 隐藏', () => state(false, false, false).shown === false);
+  await check('未打开分享卡 → 隐藏', () => state(false, true, false).shown === false);
+  await check('未打开分享卡 + 无录音 → 隐藏', () => state(false, false, false).shown === false);
   // 边界：绝不出现「显示但不可用且不在播放」的死按钮
-  check('不存在「显示了却点不动」的死按钮（非播放态一律可用）', () => {
+  await check('不存在「显示了却点不动」的死按钮（非播放态一律可用）', () => {
     return [[true, true], [true, false], [false, true], [false, false]].every(([sharing, has]) => {
       const r = state(sharing, has, false);
       return r.shown === false || r.usable === true;

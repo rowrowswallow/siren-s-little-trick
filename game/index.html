@@ -102,6 +102,7 @@
       </article>
       <div class="share-controls">
         <button type="button" class="text-button replay-again" id="replay-again" data-action="replay-recording" hidden>再听一遍我的录音</button>
+        <button type="button" class="text-button publish-note" id="publish-note" data-action="publish-note" hidden>把录音发布笔记</button>
         <span id="share-hint">截屏保存</span>
         <button type="button" class="text-button" data-action="close-share">返回</button>
       </div>
@@ -120,6 +121,9 @@
   <script src="./js/core/fleet.js"></script>
   <script src="./js/core/game.js"></script>
   <script src="./js/core/index.js"></script>
+  <!-- Records the replay onto a canvas and posts it as a note. Uses only standard Web APIs
+       (canvas.captureStream + MediaRecorder); never the camera and never screen capture. -->
+  <script src="./js/share-video.js"></script>
   <script src="./js/main.js"></script>
 </body>
 </html>

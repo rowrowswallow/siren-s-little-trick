@@ -93,18 +93,23 @@ const NO_CAMERA = Boolean(getArg('no-camera', false));
  * 摄像头**专有**标识。`--no-camera` 构建用它做残留校验：
  * 产物里只要出现任何一个，就说明切割没切干净，**直接拦下打包**。
  *
- * ⚠️ 刻意**不收**裸 `getUserMedia`：麦克风也用同一个 API
- *    （`getUserMedia({ audio: ... })` 是本作核心，v1.1.0 必须有）。
- *    若把裸 getUserMedia 当摄像头痕迹，麦克风代码会被误报 —— 实测踩过。
- *    摄像头调用一定伴随 `video:` 约束或 `facingMode`，用这两条覆盖即可。
+ * ⚠️ 只收「出现即证明在碰摄像头」的标识。三条踩过的教训：
+ *
+ *  1. **不收裸 `getUserMedia`**：麦克风也用同一个 API（`{audio: true}` 是本作核心）。
+ *     摄像头调用一定伴随 `video:` 约束或 `facingMode`，用这两条覆盖即可。
+ *  2. **不收 `MediaRecorder` / `captureStream` / `createObjectURL`**：
+ *     它们不是摄像头专属。v1.2 的「录画布发笔记」用
+ *     `canvas.captureStream()` + `MediaRecorder` 录一段**纯画布**视频，
+ *     全程不碰摄像头，却被这三条误报，导致过审版根本打不出来。
+ *     真要判断是不是录摄像头，看的是**流从哪来**（`getUserMedia` + video 约束），
+ *     不是用了哪个录制 API。
+ *  3. **扫描前必须剥注释**：源码注释里会正面解释"不用 getDisplayMedia / 不碰摄像头"，
+ *     直接扫会把解释当成违规（同一类误报）。
  */
 const CAMERA_TOKENS = [
   { re: /\bfacingMode\b/, name: 'facingMode（前置/后置选择）' },
-  { re: /\bMediaRecorder\b/, name: 'MediaRecorder（录像）' },
-  { re: /\bcaptureStream\b/, name: 'captureStream（画布录制）' },
   { re: /\bvideo\s*:\s*(?:true|\{)/, name: 'getUserMedia 的 video 约束' },
   { re: /getUserMedia\s*\([^)]*\bvideo\b/, name: 'getUserMedia 请求视频轨' },
-  { re: /createObjectURL/, name: 'createObjectURL（视频预览常用）' },
 ];
 
 /**
@@ -158,12 +163,21 @@ function stripCameraBlocks(code, fileRel) {
   return { code: out.join('\n'), removedLines: removed, unbalanced: false };
 }
 
-/** 扫产物里是否还有摄像头痕迹（--no-camera 的门禁） */
+/**
+ * 扫产物里是否还有摄像头痕迹（--no-camera 的门禁）。
+ *
+ * ⚠️ 扫描前**必须剥注释**：源码注释里会正面解释"不碰摄像头 / 不用 getUserMedia({video})"，
+ *    直接扫会把那行解释当成违规。selfcheck 的【7】同样先剥注释再扫，理由一致。
+ *    只处理 js/css（HTML 注释另有写法），剥不干净也只是保守，不会漏检。
+ */
 function scanCameraTokens(text) {
+  const code = text
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1 ');
   const hits = [];
   for (const t of CAMERA_TOKENS) {
     t.re.lastIndex = 0;
-    if (t.re.test(text)) hits.push(t.name);
+    if (t.re.test(code)) hits.push(t.name);
   }
   return hits;
 }

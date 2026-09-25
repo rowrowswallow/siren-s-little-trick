@@ -10,7 +10,8 @@
     'ship-counter', 'ship-number', 'phrase-dots', 'phrase-result', 'phrase-number',
     'phrase-result-label', 'revealed-title', 'result-view', 'result-number', 'ending-line',
     'technical-notice', 'rotate-hint', 'boot-message', 'share-view', 'share-card', 'share-fleet',
-    'share-number', 'share-line', 'status-live', 'replay-wave', 'replay-again', 'share-hint'];
+    'share-number', 'share-line', 'status-live', 'replay-wave', 'replay-again', 'share-hint',
+    'publish-note'];
   var el = {};
   ids.forEach(function (id) { el[id] = document.getElementById(id); });
   var controls = {};
@@ -34,13 +35,18 @@
     phrase: -1, replayUsed: false, silent: false, sharing: false, fallback: false,
     total: 0, newShips: 0, ending: 'D', voicedUntil: 0, pitch: 66,
     hero: null, wreckCount: 0, lastNotice: '', noticeAt: -Infinity,
-    noticeTimer: null, denied: false, rotateDismissed: false, replay: null
+    noticeTimer: null, denied: false, rotateDismissed: false, replay: null,
+    // "publish as note" states: '' | 'recording' | 'uploading' | 'done' | 'failed'
+    publish: '', publishMsg: '', publishBusy: false
   };
   var frameId = null;
   var lastFrame = 0;
   var tapUntil = 0;
   /** Single self-clearing timer chain that refreshes the "listen again" label (see scheduleRecordingTick). */
   var recordingTimer = null;
+  /** Last `player:replay` payload. Kept after the wave is torn down so the publish button still
+      knows how long the recording is and where the phrase boundaries are. */
+  var lastReplay = null;
   var lastActiveNote = -2;
   var endingCopy = {
     A: '你把她的小把戏学会了',
@@ -137,6 +143,9 @@
     ui.replay = null;
     ui.recordingPlaying = false;
     ui.recordingUntil = 0;
+    ui.publish = '';
+    ui.publishMsg = '';
+    ui.publishBusy = false;
     if (recordingTimer !== null) { clearTimeout(recordingTimer); recordingTimer = null; }
     tapUntil = 0;
     timing.mode = '';
@@ -205,6 +214,17 @@
       controls['replay-recording'].textContent = replayButton.label;
     }
     if (el['share-hint']) el['share-hint'].hidden = !!state.hasRecording;
+    // Share card: "把录音发布笔记" (records the replay off a canvas; no camera, no screen capture).
+    if (controls['publish-note']) {
+      var canRecord = !!(window.MediaRecorder &&
+        document.createElement('canvas').captureStream);
+      var publishButton = publishButtonState(
+        ui.sharing, window.SirenShare && window.SirenShare.available && window.SirenShare.available(),
+        state.hasRecording, canRecord, ui.publish);
+      controls['publish-note'].hidden = !publishButton.shown;
+      controls['publish-note'].disabled = !publishButton.usable;
+      controls['publish-note'].textContent = publishButton.label;
+    }
     el.stage.classList.toggle('is-sharing', ui.sharing);
     el['tap-target'].disabled = !(ui.fallback && sub === 'RECORD');
     el['tap-target'].dataset.action = 'tap';
@@ -390,6 +410,10 @@
       wave.appendChild(segment);
     });
     ui.replay = { start: now(), duration: Math.max(1, event.durationMs), bars: bars };
+    lastReplay = {
+      durationMs: Math.max(1, event.durationMs),
+      parts: (event.parts || []).slice()
+    };
     // Keeps the share card's "listen again" label honest if the card is opened
     // while the finale replay is still audible.
     ui.recordingPlaying = true;
@@ -429,6 +453,112 @@
   /** True while a replay is audible — drives the "listen again" button's label and disabled state. */
   function recordingPlaying() {
     return ui.recordingPlaying && now() < ui.recordingUntil;
+  }
+
+  /**
+   * Visibility/label policy for "把录音发布笔记" (share card).
+   *
+   * Pure and parameterised for `tools/test-share-replay.mjs` — same reason as
+   * `replayButtonState`: no browser can be launched in this environment.
+   *
+   * @param {boolean} sharing share card open
+   * @param {boolean} hasBridge `window.xhs.miniTool` present (inside the container only)
+   * @param {boolean} hasRecording `getState().hasRecording`
+   * @param {boolean} canRecord `canvas.captureStream` + `MediaRecorder` both available
+   * @param {string} progress '' | 'recording' | 'uploading' | 'done' | 'failed'
+   * @returns {{shown:boolean, usable:boolean, label:string}}
+   */
+  function publishButtonState(sharing, hasBridge, hasRecording, canRecord, progress) {
+    var shown = !!sharing && !!hasRecording && !!canRecord;
+    var label = '把录音发布笔记';
+    var usable = shown;
+    if (progress === 'recording') { label = '正在录制…'; usable = false; }
+    else if (progress === 'uploading') { label = '正在发布…'; usable = false; }
+    else if (progress === 'done') { label = '已发布'; usable = false; }
+    // 'failed' 回到可点，玩家可以再试一次
+    return {
+      shown: shown,
+      usable: usable,
+      // The bridge only exists inside the container; in a desktop browser the recording itself
+      // works (it is plain Web APIs) but there is nothing to post to.
+      label: (shown && !hasBridge) ? '发布笔记（需在小红书里打开）' : label
+    };
+  }
+
+  /** error code → 玩家可见的一句话。只描述设备/网络，不评价演唱（P4/§8.1）。 */
+  function publishFailureText(result) {
+    var code = result && result.code;
+    if (code === 'TOO_LARGE') {
+      return '这段录音太长了，发不出去';
+    }
+    if (code === 'NO_SUPPORTED_MIME' || code === 'NO_CAPTURE_STREAM' || code === 'NO_MEDIA_RECORDER') {
+      return '这台设备不支持录制';
+    }
+    if (code === 'NO_BRIDGE') return '请在小红书里打开再发布';
+    return '发布没成功，可以再试一次';
+  }
+
+  /**
+   * Record the replay off a canvas and post it as a note.
+   *
+   * The recording half is plain Web APIs (canvas.captureStream + MediaRecorder) — no camera,
+   * no screen capture. Only the posting half needs the container bridge, so a desktop browser
+   * still records; it just cannot post.
+   */
+  function publishNote() {
+    if (ui.publishBusy) return;
+    var share = window.SirenShare;
+    if (!share || typeof share.publishRecording !== 'function') return;
+    if (!lastReplay) return;
+
+    var parts = lastReplay.parts;
+    var durationMs = lastReplay.durationMs;
+
+    // Without the bridge we can still produce the file, but there is nowhere to post it.
+    // Say so instead of failing silently after a recording the player cannot see.
+    if (typeof share.available === 'function' && !share.available()) {
+      ui.publish = 'failed';
+      ui.publishMsg = publishFailureText({ code: 'NO_BRIDGE' });
+      renderState();
+      return;
+    }
+
+    ui.publishBusy = true;
+    ui.publish = 'recording';
+    ui.publishMsg = '';
+    renderState();
+
+    share.publishRecording({
+      durationMs: durationMs,
+      parts: parts,
+      ships: ui.total
+    }).then(function (result) {
+      ui.publishBusy = false;
+      if (result && result.ok) {
+        ui.publish = 'done';
+        ui.publishMsg = '';
+        showNotice('PUBLISH_OK', '已经把这段录音发成笔记了');
+      } else {
+        ui.publish = 'failed';
+        ui.publishMsg = publishFailureText(result);
+        showNotice('PUBLISH_FAILED', ui.publishMsg);
+        // Surface the real numbers: the size ceiling is the one limit most likely to bite,
+        // and it can only be tuned from a real device.
+        if (result && result.code === 'TOO_LARGE') {
+          if (window.console && window.console.warn) {
+            window.console.warn('[Siren] 录像超限：' + Math.round((result.bytes || 0) / 1024) +
+              'KB > ' + Math.round((result.limit || 0) / 1024) + 'KB，实际码率约 ' +
+              Math.round((result.bitrate || 0) / 1000) + 'kbps');
+          }
+        }
+      }
+      renderState();
+    }).catch(function () {
+      ui.publishBusy = false;
+      ui.publish = 'failed';
+      ui.publishMsg = publishFailureText({ code: 'UNEXPECTED' });
+      renderState();
+    });
   }
   /**
    * Drives the button label while the recording plays, then reverts it.
@@ -697,6 +827,7 @@
     } else if (action === 'share') share();
     else if (action === 'close-share') closeShare();
     else if (action === 'replay-recording') replayAgain();
+    else if (action === 'publish-note') publishNote();
     else if (action === 'dismiss-rotate') {
       ui.rotateDismissed = true;
       visible('rotate-hint', false);
@@ -830,6 +961,8 @@
   // call would never execute. Not part of the game's surface; no other Siren module is involved.
   window.__sirenShareReplay = {
     replayButtonState: replayButtonState,
+    publishButtonState: publishButtonState,
+    publishFailureText: publishFailureText,
   };
 
   renderState(state);

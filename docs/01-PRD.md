@@ -466,22 +466,29 @@ Siren.on('attempt:note', function (e) {
 | `getLaunchOptions` | 读客户端 `buildVersion` | 版本判断 |
 | `setStorage` / `getStorage` / … | 官方推荐本地缓存 | 替代 `localStorage`，见 7.5.1.3-C |
 
-**录像链路（全部可用，无需 WASM / Worker）**
+**录像链路（✅ 已实现，且不含摄像头）**
+
+**先否掉两个方案**：录屏（`getDisplayMedia`）被平台明令禁止；摄像头需要额外权限、过审更麻烦。
+**实际采用「录画布」**——只用标准 Web API，不碰摄像头、不碰录屏：
 
 ```
-getUserMedia({ video: { facingMode: 'user' } })   // 前置摄像头，需授权
-   ↓  canvas 每帧绘制：游戏画面 + 抠出的眼睛/嘴巴图层
-canvas.captureStream(fps) → MediaRecorder
-   ↓                            ↑ Chrome 49+ 支持，基线是 Chrome 61，安全
-   ↓  ondataavailable → Blob → FileReader.readAsDataURL → data:video/webm;base64
+回放那一段：波形条按 parts[] 逐个点亮 + 船数
+   ↓  自绘到 540×960 的 canvas（不复制游戏主画布）
+canvas.captureStream(15fps) → MediaRecorder（vp8，约 400kbps）
+   ↓  + MediaStreamAudioDestinationNode 混入玩家录音
+   ↓  Blob → FileReader.readAsDataURL → data:video/webm;base64
    ├─ writeTempFile({ data }) → { filePath }
    └─ postNote({ pageType:'video_publish', mediaInfo:{ video_resources:{ video_url: filePath } } })
 ```
 
-> 🚨 **体积是这条链路的头号风险。** base64 会让体积膨胀约 33%，
-> 而小工具包体上限是 2MB、单条 base64 解码后上限 1MB（`performance-budget` §1）。
-> 录像必须压到 **≤1MB**（建议 ≤15s、480p、低码率），否则 `writeTempFile` / `postNote` 会失败。
-> **实现前需先用真实 `MediaRecorder` 量一次 15s 视频的实际体积**，不要假设能过。
+> 🚨 **体积是这条链路的头号风险，且是硬约束。** base64 会让体积膨胀约 33%，
+> 而容器单条 base64 解码后上限 **1 MiB**（`performance-budget` §1）。
+> 因此实拍上限压到 **750KB**：超过就**如实拒绝提交**并回报实测体积与码率，
+> 不靠"应该能过"去赌。可调参数集中在 `game/js/share-video.js` 顶部。
+> **这个数字只能从真机拿到**，是调参的唯一依据。
+
+**本条不需要任何权限**（不碰摄像头、不碰录屏，只用已拿到的麦克风数据重放），
+所以 `--no-camera` 过审版天然包含它。
 
 **必须做能力检测**（官方要求：基线外能力先检测再降级）
 
