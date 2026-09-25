@@ -534,6 +534,70 @@ console.log('[2c] 点击后不许「没反应」（真实缺陷的回归钉）')
   });
 }
 
+// ================================================================ 4. 1.7.0 合规回归钉
+
+console.log('');
+console.log('[4] 1.7.0 规范回归钉');
+{
+  // 来源：minitool-zip-builder 1.7.0 的 cross-platform-h5.md §3/§6。
+  // ⚠️ PC 模拟器不产生真实 env()，而是注入 --safe-area-inset-* 变量模拟安全区；
+  //    只写 env() 的后果是模拟器上安全区完全不生效（PC 预览贴边），
+  //    而模拟器正是提审前必须过的第一道验证环境。
+  // 解析出所有规则块（跳过注释），供下面的断言做真正的结构判定。
+  // ⚠️ 不能只做字符串包含判断：把变量**注释掉**之后字符串仍然存在，
+  //    断言会照样通过（第一版就是这么空转的）。
+  const cssRules = (() => {
+    const noComment = css.replace(/\/\*[\s\S]*?\*\//g, ' ');
+    const out = [];
+    const re = /([^{}]+)\{([^{}]*)\}/g;
+    let m;
+    while ((m = re.exec(noComment))) out.push({ sel: m[1].trim(), body: m[2] });
+    return out;
+  })();
+  const rootVars = (() => {
+    const root = cssRules.filter((r) => r.sel === ':root');
+    return root.map((r) => r.body).join(';');
+  })();
+  /** 该属性是否在生效规则里被声明过（只看未注释的规则块） */
+  const declared = (prop) => cssRules.some((r) => new RegExp('(?:^|[;{]\\s*)' + prop + '\\s*:').test(r.body));
+
+  const vars = ['top', 'bottom', 'left', 'right'];
+  await check('⭐ :root 真的声明了四个 --safe-area-inset-*（不是只出现在注释里）', () => {
+    return vars.every((v) => new RegExp('--safe-area-inset-' + v + '\\s*:').test(rootVars));
+  });
+  await check('⭐ 每个 env(safe-area-*) 都包在 var(--safe-area-inset-*, …) 里', () => {
+    const uses = cssRules.reduce((n, r) => n + (r.body.match(/env\(safe-area/g) || []).length, 0);
+    const wrapped = cssRules.reduce((n, r) => n + (r.body.match(/var\(--safe-area-inset/g) || []).length, 0);
+    if (uses !== wrapped) console.log('        env( ' + uses + ' 次 vs var(--safe-area-inset ' + wrapped + ' 次');
+    return uses > 0 && uses === wrapped;
+  });
+  await check('安全区写法配合 viewport-fit=cover', () => html.indexOf('viewport-fit=cover') !== -1);
+  await check('⭐ 含 max()/clamp() 的安全区声明都保留了旧值在前的兜底（Chrome 61 可解析）', () => {
+    // 对每条含 safe-area 的声明，要求同一规则里此前有一条同属性的、不含 max()/clamp() 的声明
+    const offenders = [];
+    for (const r of cssRules) {
+      const decls = r.body.split(';').map((s) => s.trim()).filter(Boolean);
+      decls.forEach((d, i) => {
+        if (d.indexOf('safe-area') === -1) return;
+        if (!/\b(?:max|min|clamp)\(/.test(d)) return;
+        const prop = d.slice(0, d.indexOf(':')).trim();
+        const hasPlainBefore = decls.slice(0, i).some((p) =>
+          p.slice(0, p.indexOf(':')).trim() === prop && !/\b(?:max|min|clamp)\(/.test(p));
+        if (!hasPlainBefore) offenders.push(r.sel.slice(0, 40) + ' { ' + d.slice(0, 60) + ' }');
+      });
+    }
+    if (offenders.length) console.log('        缺兜底：' + offenders.join(' | '));
+    return offenders.length === 0;
+  });
+  await check('JS 不超出 ES2017（1.7.0 基线仍是 Chrome 61）', () => {
+    const all = main + read('game/js/share-video.js') + read('game/js/core/index.js');
+    const code = all
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/(^|[^:])\/\/[^\n]*/g, '$1 ');
+    return code.indexOf('?.') === -1 && code.indexOf('??') === -1 && code.indexOf('globalThis') === -1;
+  });
+}
+
 // ================================================================
 
 console.log('');
@@ -543,4 +607,4 @@ if (fails.length) {
   for (const f of fails) console.log('  FAIL ' + f);
   process.exit(2);
 }
-console.log('结算页录音按钮 / 评级文字 / 录像发笔记 验证通过');
+console.log('结算页录音按钮 / 评级文字 / 录像发笔记 / 1.7.0 合规 验证通过');

@@ -15,6 +15,15 @@
   --mint: #bbe5ce;
   --stroke: clamp(2px, .23cqw, 3.5px);
   --round: "Siren Round", "Yuanti SC", "Hiragino Maru Gothic ProN", "PingFang SC", "Microsoft YaHei", sans-serif;
+  /* 安全区兜底值。
+     ⚠️ PC 模拟器**不产生真实 env()**，而是注入 --safe-area-inset-* 变量来模拟安全区；
+        真机才走 env()。所以必须写成 var(--safe-area-inset-*, env(safe-area-inset-*, 0px))
+        的组合，两端才都生效。这里先给 0px 兜底，容器注入的同名变量会自动覆盖它。
+         只写 env() 的后果：模拟器上安全区完全不生效（PC 预览时贴边）。 */
+  --safe-area-inset-top: 0px;
+  --safe-area-inset-bottom: 0px;
+  --safe-area-inset-left: 0px;
+  --safe-area-inset-right: 0px;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -134,8 +143,11 @@ button:focus:not(:focus-visible) { outline: none; }
   display: flex;
   align-items: center;
   gap: 14px;
-  padding-left: env(safe-area-inset-left, 0px);
-  padding-right: env(safe-area-inset-right, 0px);
+  /* 旧值（Chrome 61 可用）在前，容器注入变量 + env() 组合在后 —— 两端都生效 */
+  padding-left: 0;
+  padding-right: 0;
+  padding-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  padding-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
 }
 .quiet-button {
   display: inline-flex;
@@ -330,7 +342,7 @@ button:focus:not(:focus-visible) { outline: none; }
 .boot-message { position: absolute; left: 0; right: 0; top: 47%; margin: 0; font-size: 17px; font-weight: 600; text-align: center; }
 #app[data-phase="BOOT"] .home-view { visibility: hidden; }
 
-.share-view { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; overflow: hidden; padding: 16px; padding-top: max(16px, env(safe-area-inset-top, 0px)); padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); background: #f5f1e6; }
+.share-view { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; overflow: hidden; padding: 16px; padding-top: 16px; padding-bottom: 8px; padding-top: max(16px, var(--safe-area-inset-top, env(safe-area-inset-top, 0px))); padding-bottom: max(8px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); background: #f5f1e6; }
 .share-card { --card-w: 390px; position: relative; isolation: isolate; container-type: inline-size; width: min(390px, calc((100dvh - 85px) * .6), calc(100vw - 32px)); aspect-ratio: 3 / 5; overflow: hidden; border: 3px solid var(--ink); border-radius: 24px; background: #c8effb; box-shadow: 5px 6px 0 #ccdcd9; text-align: center; }
 .share-sky { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: -1; background: #87dafd url("./assets/scenery/sea.webp") 14% bottom / auto 100% no-repeat; }
 .share-brand { margin: calc(var(--card-w) * 0.07) 0 calc(var(--card-w) * 0.07); font-size: calc(var(--card-w) * 0.054); font-weight: 700; letter-spacing: .055em; }
@@ -376,7 +388,7 @@ button:focus:not(:focus-visible) { outline: none; }
   .start-button { min-height: 48px; font-size: 2.25cqw; }
   .button-symbol { min-width: 34px; width: 4cqw; }
   .state-heading { top: 4%; }.state-heading h2 { font-size: 2.65cqw; }
-  .voice-dock { bottom: max(7%, env(safe-area-inset-bottom, 0px)); height: 18.5%; left: 29%; right: 15%; }
+  .voice-dock { bottom: 7%; bottom: max(7%, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); height: 18.5%; left: 29%; right: 15%; }
   .mic-disc { outline-width: 4px; }.note-track { gap: 4px; }
   .replay-button { min-width: 42px; }.replay-button .icon { width: 24px; height: 24px; }
   .permission-view { top: 18%; }.permission-view h2 { font-size: 2.7cqw; }.permission-symbol { min-width: 50px; min-height: 50px; margin-bottom: 1cqw; }
@@ -398,7 +410,7 @@ button:focus:not(:focus-visible) { outline: none; }
   .home-subtitle { margin: 18px 0 27px; font-size: 17px; }
   .start-button { min-width: 206px; min-height: 58px; gap: 13px; padding: 7px 27px 7px 8px; font-size: 23px; border-width: 3px; }
   .button-symbol { width: 41px; min-width: 41px; }
-  .game-header { top: max(15px, env(safe-area-inset-top, 0px)); left: 4%; right: 4%; gap: 10px; }
+  .game-header { top: 15px; top: max(15px, var(--safe-area-inset-top, env(safe-area-inset-top, 0px))); left: 4%; right: 4%; gap: 10px; }
   .quiet-button { padding: 6px 12px 6px 5px; font-size: 13px; min-height: 42px; }
   .skip-button { padding-left: 12px; }
   .replay-wave { height: 44px; margin-top: 16px; max-width: 100%; }.replay-part { margin: 0 2px; padding: 0 3px; }.replay-part i { width: 2px; }
@@ -417,7 +429,7 @@ button:focus:not(:focus-visible) { outline: none; }
   .result-audio { position: absolute; left: 0; right: 0; bottom: 118px; margin: 0; gap: 8px; }.result-audio .text-button { min-height: 44px; padding: 8px 15px; font-size: 15px; }
   .result-actions { position: absolute; left: 0; right: 0; bottom: 60px; gap: 11px; }.result-actions .primary-button, .result-actions .secondary-button { min-height: 48px; padding: 9px 17px; border-width: 2.5px; border-radius: 22px; font-size: 16px; }.share-button { position: absolute; left: 50%; bottom: 8px; margin: 0; font-size: 14px; transform: translateX(-50%); }
   .technical-notice { left: 7%; right: 7%; bottom: 24%; padding: 10px 13px; font-size: 13px; }
-  .rotate-hint { position: absolute; left: 50%; bottom: max(10px, env(safe-area-inset-bottom, 0px)); z-index: 18; display: flex; align-items: center; gap: 7px; padding: 3px 4px 3px 13px; border: 2px solid var(--ink); border-radius: 23px; background: #fffaf0ee; font-size: 12px; font-weight: 500; transform: translateX(-50%); }
+  .rotate-hint { position: absolute; left: 50%; bottom: 10px; bottom: max(10px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))); z-index: 18; display: flex; align-items: center; gap: 7px; padding: 3px 4px 3px 13px; border: 2px solid var(--ink); border-radius: 23px; background: #fffaf0ee; font-size: 12px; font-weight: 500; transform: translateX(-50%); }
   .rotate-hint > .icon { width: 23px; height: 23px; stroke-width: 1.8; }.rotate-hint button { min-width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; font-size: 20px; line-height: 1; }
 }
 
