@@ -36,6 +36,7 @@ tools/
   test-hum.mjs            端到端音频链路（哼唱/真唱同分、连续同音切分）
   test-integration.mjs    契约 C1–C5 集成验证（虚拟时钟驱动整局）
   test-lifecycle.mjs      生命周期回归（8 个独立场景）
+  test-share-replay.mjs   分享卡「再听一遍」按钮接线与显示策略（无需浏览器）
   mem-report.mjs          内存与磁盘占用报告
 dist/
   haixiao-minitool.zip         上传到小红书后台的产物
@@ -45,7 +46,7 @@ dist/
 ## 常用命令
 
 ```bash
-npm run verify        # 全部检查：静态自检 + 6 组测试 + 合规校验
+npm run verify        # 全部检查：静态自检 + 7 组测试 + 合规校验
 npm test              # 只跑测试
 npm run build         # 打包 → dist/haixiao-minitool.zip（自动排除 probe/ 与 lab/）
 npm run build:review  # 过审版 → dist/haixiao-minitool-review.zip（切除全部摄像头代码）
@@ -92,7 +93,7 @@ v1.1.0 的代码里还没有摄像头，所以当前两版产物字节完全相�
 
 前端已接通 `window.Siren` 的公开接口与事件。后端不操作页面，前端不重新计算分数。浏览器验收脚本 `tools/test-ui.py` 在 Chromium 与 WebKit 上用真实状态机完成拒权点拍与模拟麦克风两条路线；WebKit 无 Web Audio，其模拟麦克风一路记为 SKIPPED。模拟音频不替代手机实测与真人试唱。尚未上传平台或部署。
 
-**229 项离线检查 + 8 个生命周期场景全绿**：
+**250 项离线检查 + 8 个生命周期场景全绿**：
 
 | 测试 | 项数 | 覆盖 |
 | --- | --- | --- |
@@ -102,6 +103,7 @@ v1.1.0 的代码里还没有摄像头，所以当前两版产物字节完全相�
 | `test-hum.mjs` | 15 | 端到端音频链路：哼唱/真唱同分、连续同音切分、分数梯度 |
 | `test-integration.mjs` | 101 | 契约 C1–C5 全部载荷、静默中止、兜底模式、增益自适应、音频常量、引导关、**准备时间 1.5s**、持久层降级、PCM 缓存实测、**v1.2 重播** |
 | `test-lifecycle.mjs` | 8 场景 | 首次拒权整局、重听调度、短句结束、终局回放、权限竞态、资源清理 |
+| `test-share-replay.mjs` | 21 | 分享卡「再听一遍」：静态接线 + 显示策略真值表（无需浏览器） |
 | `selfcheck.mjs` | — | 加载顺序、D0 边界、诊断话术零命中、Chrome 61 语法基线 |
 
 ## 文档

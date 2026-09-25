@@ -10,7 +10,7 @@
     'ship-counter', 'ship-number', 'phrase-dots', 'phrase-result', 'phrase-number',
     'phrase-result-label', 'revealed-title', 'result-view', 'result-number', 'ending-line',
     'technical-notice', 'rotate-hint', 'boot-message', 'share-view', 'share-card', 'share-fleet',
-    'share-number', 'share-line', 'status-live', 'replay-wave'];
+    'share-number', 'share-line', 'status-live', 'replay-wave', 'replay-again', 'share-hint'];
   var el = {};
   ids.forEach(function (id) { el[id] = document.getElementById(id); });
   var controls = {};
@@ -39,6 +39,8 @@
   var frameId = null;
   var lastFrame = 0;
   var tapUntil = 0;
+  /** Single self-clearing timer chain that refreshes the "listen again" label (see scheduleRecordingTick). */
+  var recordingTimer = null;
   var lastActiveNote = -2;
   var endingCopy = {
     A: '你把她的小把戏学会了',
@@ -133,6 +135,9 @@
     ui.lastNotice = '';
     ui.noticeAt = -Infinity;
     ui.replay = null;
+    ui.recordingPlaying = false;
+    ui.recordingUntil = 0;
+    if (recordingTimer !== null) { clearTimeout(recordingTimer); recordingTimer = null; }
     tapUntil = 0;
     timing.mode = '';
     clearNotice();
@@ -191,6 +196,15 @@
       controls.replay.disabled = phase !== 'LEARN_LOOP' || sub !== 'LISTEN' || ui.replayUsed;
       controls.replay.hidden = ui.fallback || tutorial;
     }
+    // Share card "listen again" (contract C1 `replayRecording`, C2 `hasRecording`).
+    // This is a *replay after* the finale finished, never a way to skip the finale itself.
+    if (controls['replay-recording']) {
+      var replayButton = replayButtonState(ui.sharing, state.hasRecording, recordingPlaying());
+      controls['replay-recording'].hidden = !replayButton.shown;
+      controls['replay-recording'].disabled = !replayButton.usable;
+      controls['replay-recording'].textContent = replayButton.label;
+    }
+    if (el['share-hint']) el['share-hint'].hidden = !!state.hasRecording;
     el.stage.classList.toggle('is-sharing', ui.sharing);
     el['tap-target'].disabled = !(ui.fallback && sub === 'RECORD');
     el['tap-target'].dataset.action = 'tap';
@@ -353,6 +367,10 @@
       wave.appendChild(segment);
     });
     ui.replay = { start: now(), duration: Math.max(1, event.durationMs), bars: bars };
+    // Keeps the share card's "listen again" label honest if the card is opened
+    // while the finale replay is still audible.
+    ui.recordingPlaying = true;
+    ui.recordingUntil = now() + Math.max(0, event.durationMs);
     renderState();
   }
   function updateReplay(time) {
@@ -362,6 +380,64 @@
       var lit = elapsed >= bar.at;
       if (lit !== bar.lit) { bar.lit = lit; bar.node.classList.toggle('lit', lit); }
     });
+  }
+  /**
+   * Visibility policy for the share card's "listen again" button (contract C1/C2).
+   *
+   * Pure and parameterised so `tools/test-share-replay.mjs` can assert it without a browser —
+   * the render loop itself cannot be exercised in this environment (Edge/Chromium cannot start:
+   * the sandbox denies the named pipes its Mojo IPC needs).
+   *
+   * @param {boolean} sharing the share card is currently open (RESULT / SHARE_CARD only)
+   * @param {boolean} hasRecording `getState().hasRecording`
+   * @param {boolean} playing a replay is audible right now
+   * @returns {{shown: boolean, usable: boolean, label: string}}
+   */
+  function replayButtonState(sharing, hasRecording, playing) {
+    // Nothing to play back in RHYTHM_FALLBACK — there the player tapped a rhythm, no microphone.
+    var shown = !!sharing && !!hasRecording;
+    return {
+      shown: shown,
+      usable: shown && !playing,
+      label: playing ? '正在播放…' : '再听一遍我的录音',
+    };
+  }
+
+  /** True while a replay is audible — drives the "listen again" button's label and disabled state. */
+  function recordingPlaying() {
+    return ui.recordingPlaying && now() < ui.recordingUntil;
+  }
+  /**
+   * Drives the button label while the recording plays, then reverts it.
+   *
+   * ⚠️ A timer rather than the rAF loop: `frame()` deliberately stops on the share card
+   * (`!ui.sharing`), so there is no frame to piggyback on. This is a single chain that
+   * only exists while something is audible — it clears itself and needs no other cleanup.
+   */
+  function scheduleRecordingTick() {
+    if (recordingTimer !== null) { clearTimeout(recordingTimer); recordingTimer = null; }
+    if (!recordingPlaying()) return;
+    recordingTimer = setTimeout(function () {
+      recordingTimer = null;
+      if (recordingPlaying()) { scheduleRecordingTick(); return; }
+      ui.recordingPlaying = false;
+      renderState();
+    }, 200);
+  }
+  /**
+   * Share card: replay the player's own recording (contract C1 `replayRecording()`).
+   * Valid on RESULT / SHARE_CARD only, and only when the snapshot has a recording —
+   * in RHYTHM_FALLBACK the player tapped a rhythm, so there is nothing to play back.
+   */
+  function replayAgain() {
+    if (!state.hasRecording) return;
+    if (api.replayRecording()) {
+      ui.recordingPlaying = true;
+      // The replayed payload is identical to the finale's, so its duration is already known.
+      ui.recordingUntil = now() + (ui.replay ? ui.replay.duration : 0);
+      renderState();
+      scheduleRecordingTick();
+    }
   }
 
   function onShipIn(event) {
@@ -597,6 +673,7 @@
       if (api.replayPhrase()) { ui.replayUsed = true; renderState(); }
     } else if (action === 'share') share();
     else if (action === 'close-share') closeShare();
+    else if (action === 'replay-recording') replayAgain();
     else if (action === 'dismiss-rotate') {
       ui.rotateDismissed = true;
       visible('rotate-hint', false);
@@ -724,6 +801,13 @@
       sprites[index] = trimmed;
     }
   }
+
+  // Exposed for the policy test (`tools/test-share-replay.mjs`). Deliberately published *before*
+  // the boot sequence below: that test runs without a browser, so anything after a boot-time DOM
+  // call would never execute. Not part of the game's surface; no other Siren module is involved.
+  window.__sirenShareReplay = {
+    replayButtonState: replayButtonState,
+  };
 
   renderState(state);
   resize();

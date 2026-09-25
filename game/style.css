@@ -333,6 +333,10 @@ button:focus:not(:focus-visible) { outline: none; }
 .share-bottom { position: absolute; bottom: calc(var(--card-w) * 0.035); z-index: 4; width: 100%; margin: 0; padding: calc(var(--card-w) * 0.025) 0; background: #fffaf0ed; font-size: calc(var(--card-w) * 0.04); font-weight: 600; }
 .share-controls { display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 14px; }
 .share-controls span { font-weight: 700; }.share-controls button { min-height: 36px; padding: 7px 12px; font-size: 14px; }
+/* Share card "listen again" (contract C1 replayRecording). Same family as .text-button but with a
+   visible outline so it reads as the primary action of the card's control row. */
+.share-controls .replay-again { border: 2px solid #183f65; background: #fffaf0; color: #183f65; }
+.share-controls .replay-again:disabled { border-color: #b9c6cc; color: #7d8b91; background: #fffaf0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .stage.is-sharing { visibility: hidden; }
 
