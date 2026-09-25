@@ -276,7 +276,35 @@ const jCents30 = tiersOf(shift(target, 30, 0, 0));
 check('偏低 30 音分（容差内）→ 全部 perfect', allTier(jCents30, 'perfect'), jCents30.join(', '));
 
 const jLate250 = tiersOf(shift(target, 0, 250, 0));
-check('整体晚 250ms → 降为 good', allTier(jLate250, 'good'), jLate250.join(', '));
+// 2026-09 方案 C 调整后：perfect 的起音容忍是 250ms，great 是 350ms。
+// 整体晚 250ms 正好压在边界上，抖动会让个别音落到 great —— 关键是**不再掉进 good**。
+check('整体晚 250ms → 落在 perfect/great（不再直接掉进 good）',
+  jLate250.every((t) => t === 'perfect' || t === 'great') && jLate250.indexOf('great') !== -1,
+  jLate250.join(', '));
+
+// 案 C 的边界：正常人类跟唱延迟（≤200ms）不该被误判成非 perfect
+const jLate200 = tiersOf(shift(target, 0, 200, 0));
+check('整体晚 200ms（人类正常跟唱延迟）→ 仍全部 perfect',
+  allTier(jLate200, 'perfect'), jLate200.join(', '));
+
+const jLate320 = tiersOf(shift(target, 0, 320, 0));
+check('整体晚 320ms → 降为 great（中间档真实存在）',
+  allTier(jLate320, 'great'), jLate320.join(', '));
+
+const jCents80 = tiersOf(shift(target, 80, 0, 0));
+check('偏低 80 音分 → great（音准上也存在中间档）',
+  allTier(jCents80, 'great'), jCents80.join(', '));
+
+// ⚠️ 调档位不得改变总分：NOTE_TIERS 只被 tierOf/judgeNotes 使用，scoreAttempt 不引用它。
+//    若这条挂了，说明有人把档位耦合进了打分，调档位就会动到结算船数。
+const scoreAtLate250 = Score._scoreAttempt(target, shift(target, 0, 250, 0));
+const scoreAtLate0 = Score._scoreAttempt(target, shift(target, 0, 0, 0));
+check('⭐ 整体延迟不影响总分（节奏分按中位数相对计算）',
+  Math.abs(scoreAtLate250.score - scoreAtLate0.score) < 0.001,
+  `250ms 延迟 ${scoreAtLate250.score} vs 0ms ${scoreAtLate0.score}`);
+check('⭐ 档位阈值不参与总分（改档位不会动到结算船数）',
+  Score._tiers().every((t) => !('weight' in t)) && scoreAtLate0.score === 100,
+  'tiers = ' + Score._tiers().map((t) => t.name).join('/') + ', 零延迟总分 ' + scoreAtLate0.score);
 
 const jCents150 = tiersOf(shift(target, 150, 0, 0));
 check('偏低 150 音分 → 降为 good', allTier(jCents150, 'good'), jCents150.join(', '));

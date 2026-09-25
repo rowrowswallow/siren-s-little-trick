@@ -429,15 +429,21 @@
   /**
    * 逐音档位阈值（PRD §7.5.1.1 / 契约 C5）。
    *
-   * ⚠️ 刻意复用打分器的容差参数，让"档位"与"最终分数"同源：
-   *    perfect 用 CENTS_TOLERANT（满分线）、miss 用 CENTS_ZERO（零分线）、
-   *    great / good 取两者之间的分档。
-   *    否则会出现"四个音全 perfect 但总分很低"的矛盾，玩家会觉得系统在骗人。
+   * ⚠️ 两个维度是 **AND**：`|cents| ≤ X` **且** `|onset| ≤ Y`，任一项不达标就整档掉下去。
+   *    这条 AND 语义 + 原来的 150/220ms，曾让 `great` 只剩 150–220ms 一条窄带：
+   *    人类跟唱延迟要么 ≤150ms（全 perfect），要么跟不上直接 250ms+（掉进 good）。
+   *    实测见 `node tools/tier-distribution.mjs`（2026-09 决策前测得 great 几乎为 0）。
+   *
+   * 2026-09 调整（产品决策，方案 C「放宽节奏容忍」）：perfect 150→250ms、
+   *    great 100→120 音分且 220→350ms、good 200→250 音分且 400→450ms。
+   *    调档位**不改变结算船数**：`NOTE_TIERS` 只被 `tierOf`/`judgeNotes` 使用，
+   *    `scoreAttempt` 不引用它，四维总分走 CFG 里 CENTS_ / RHYTHM_ 开头的那套独立常量。
+   *    （注意别在这里写出星号加斜杠，那会提前闭合块注释——已踩过一次。）
    */
   var NOTE_TIERS = [
-    { name: 'perfect', cents: 50, onsetMs: 150 },
-    { name: 'great', cents: 100, onsetMs: 220 },
-    { name: 'good', cents: 200, onsetMs: 400 }
+    { name: 'perfect', cents: 50, onsetMs: 250 },
+    { name: 'great', cents: 120, onsetMs: 350 },
+    { name: 'good', cents: 250, onsetMs: 450 }
   ];
 
   /**
