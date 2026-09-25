@@ -276,11 +276,23 @@ button:focus:not(:focus-visible) { outline: none; }
 .note.on { background: var(--coral); }
 .note.current { box-shadow: 0 0 0 5px #ffda83; transform: translateY(var(--note-y, 0px)) scale(1.07); }
 .note.dim { background: #d2e3e0; }
-/* Per-note tier (attempt:note). Colour + burst only; never text. Declared after .on/.dim so it wins. */
+/* Per-note tier (attempt:note). Colour + burst + the rating word. Declared after .on/.dim so it wins. */
 .note[data-tier="perfect"] { background: #ffd23f; box-shadow: 0 0 0 3px #fff3b0, 0 0 12px 3px #ffe06699; }
 .note[data-tier="great"] { background: #6ed7c4; }
 .note[data-tier="good"] { background: #a9dcf2; }
 .note[data-tier="miss"] { background: #d2e3e0; opacity: .6; }
+/* The rating word sits *below* the note: above it there is already the dotted stem, and the
+   dock clips its overflow. The track is 84% of the dock, so there is room underneath.
+   Width matters: with 7 notes the on-screen gap is only ~25px, so the word must stay narrow
+   (sentence case, not all-caps) and the size must not grow past clamp's ceiling.
+   clamp() over cqw on purpose - cqw is a known Chrome 61 gap, no need to add more. */
+.tier-label { position: absolute; left: 50%; top: calc(100% + 5px); z-index: 4; font-size: 10px; font-weight: 800; line-height: 1; white-space: nowrap; color: #183f65; opacity: 0; pointer-events: none; transform: translate(-50%, 0); }
+.tier-label.show { animation: tier-float .9s ease-out; }
+.note[data-tier="perfect"] .tier-label { color: #a9760a; }
+.note[data-tier="great"] .tier-label { color: #1f8f7a; }
+.note[data-tier="good"] .tier-label { color: #3d7fa8; }
+.note[data-tier="miss"] .tier-label { color: #8b979c; }
+@keyframes tier-float { 0% { opacity: 0; transform: translate(-50%, 4px); } 18% { opacity: 1; transform: translate(-50%, 0); } 70% { opacity: 1; transform: translate(-50%, -2px); } 100% { opacity: 0; transform: translate(-50%, -6px); } }
 .note::after { content: ""; position: absolute; top: -7px; right: -7px; bottom: -7px; left: -7px; border: 3px solid transparent; border-radius: 50%; opacity: 0; pointer-events: none; }
 .note.tier-pop::after { animation: tier-burst .5s ease-out; }
 .note.tier-pop[data-tier="perfect"]::after { border-color: #ffc93a; animation-duration: .65s; }

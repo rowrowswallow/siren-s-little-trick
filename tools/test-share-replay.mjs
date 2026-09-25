@@ -75,6 +75,48 @@ console.log('[1] index.html 的按钮与 main.js 的接线');
     () => css.indexOf('.share-controls .replay-again') !== -1);
 }
 
+// ================================================================ 1b. 逐音评级文字
+
+console.log('');
+console.log('[1b] attempt:note 的评级文字（用户明确要求）');
+{
+  check('main.js 有 TIER_TEXT 映射四个档位', () => {
+    const m = main.indexOf('var TIER_TEXT');
+    if (m === -1) return false;
+    const seg = main.slice(m, m + 220);
+    return ['perfect', 'great', 'good', 'miss'].every((t) => seg.indexOf(t + ":") !== -1);
+  });
+  check('每个音符节点都带 .tier-label 子元素', () => {
+    return /createElement\('span'\)[\s\S]{0,400}className = 'tier-label'/.test(main);
+  });
+  check('onNote 里把文字写进 .tier-label', () => {
+    return /function onNote[\s\S]{0,900}querySelector\('\.tier-label'\)/.test(main);
+  });
+  check('新乐句开始时清空上一句的文字（不残留旧评级）', () => {
+    return /attemptStart[\s\S]{0,600}tier-label[\s\S]{0,120}textContent = ''/.test(main);
+  });
+  check('CSS 定义了 .tier-label 与浮动动画', () => {
+    return css.indexOf('.tier-label {') !== -1 &&
+      css.indexOf('.tier-label.show') !== -1 &&
+      css.indexOf('@keyframes tier-float') !== -1;
+  });
+  // 文字放在音符下方而不是上方：上方已有装饰杆，且 dock 会裁掉溢出
+  check('文字定位在音符下方（top: calc(100% + …)），不会被 dock 裁掉',
+    () => /\.tier-label \{[^}]*top: calc\(100% \+/.test(css));
+  // 宽度：7 个音时屏幕上只隔约 25px，全大写会横向压到邻居
+  check('用首字母大写而不是全大写（避免 7 音时横向重叠）', () => {
+    const m = main.indexOf('var TIER_TEXT');
+    const seg = main.slice(m, m + 220);
+    return seg.indexOf('PERFECT') === -1 && seg.indexOf("perfect: 'Perfect'") !== -1;
+  });
+  // 不能被误当成诊断文案：全仓库不得出现指向性话术
+  check('没有引入指向性诊断文案（第 N 个音 / 跑调 / 大声一点）', () => {
+    const banned = ['第', '跑调', '大声一点', '别害羞'];
+    const seg = main.slice(main.indexOf('var TIER_TEXT'), main.indexOf('var TIER_TEXT') + 400);
+    return !banned.some((w) => seg.indexOf(w) !== -1);
+  });
+}
+
 // ================================================================ 2. 显示策略真值表
 
 console.log('');

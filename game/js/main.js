@@ -260,6 +260,12 @@
       node.className = 'note';
       node.setAttribute('aria-hidden', 'true');
       node.style.setProperty('--note-y', clamp((timing.center - note.midi) * 2, -16, 16) + 'px');
+      // Tier word ("perfect"/"great"/…), shown under the note the probe just passed.
+      // A rating word is gameplay feedback, not the singing diagnosis P4 forbids -
+      // what stays banned is "note 3 was flat" / "sing louder" / any 4-dimension breakdown.
+      var label = document.createElement('span');
+      label.className = 'tier-label';
+      node.appendChild(label);
       el['note-track'].appendChild(node);
       noteNodes.push(node);
     });
@@ -285,19 +291,36 @@
     noteNodes.forEach(function (node) {
       node.classList.remove('on', 'current', 'dim', 'tier-pop');
       delete node.dataset.tier;
+      var label = node.querySelector('.tier-label');
+      if (label) { label.textContent = ''; label.classList.remove('show'); }
     });
     requestFrame();
   }
-  // Per-note tier (PRD 7.5.1.1). Purely visual: colour and a burst on the note the probe just
-  // passed. Never text, never "note N was wrong" - that would be the diagnosis P4 forbids.
+  // Per-note tier (PRD 7.5.1.1 / contract C5). Colour, a burst, and the rating word itself.
+  //
+  // The word is allowed: P4 bans *diagnosis* ("note 3 was flat", "sing louder", "don't be shy"),
+  // the four-dimension breakdown, and more than one number on the result screen. A single
+  // rating word per note is ordinary rhythm-game feedback, and the user asked for it explicitly.
+  // What must never happen is turning it into a sentence or pointing at *which* note went wrong.
+  //
   // The last note is judged after attempt:end, so this must not depend on the recording state.
+  // Sentence case, not all-caps: with 7 notes the on-screen gap is only ~25px, and "PERFECT"
+  // would be ~57px wide and collide with its neighbours. "Perfect" fits.
+  var TIER_TEXT = { perfect: 'Perfect', great: 'Great', good: 'Good', miss: 'Miss' };
   function onNote(event) {
     var node = noteNodes[event.index];
-    if (!node || ['perfect', 'great', 'good', 'miss'].indexOf(event.tier) === -1) return;
+    if (!node || !TIER_TEXT[event.tier]) return;
     node.dataset.tier = event.tier;
     node.classList.remove('tier-pop');
     void node.offsetWidth;   // restart the burst animation
     node.classList.add('tier-pop');
+    var label = node.querySelector('.tier-label');
+    if (!label) return;
+    label.textContent = TIER_TEXT[event.tier];
+    // Re-trigger the float-up animation even if the same word was shown before.
+    label.classList.remove('show');
+    void label.offsetWidth;
+    label.classList.add('show');
   }
   function onPitch(event) {
     if (state.subPhase !== 'RECORD') return;
